@@ -39,9 +39,9 @@ def test_dia_31_usa_ultimo_dia_del_mes(client, h, monkeypatch):
     assert t["proxima_fecha_pago"] == "2026-02-28" and t["proxima_fecha_corte"] == "2026-02-28"
 
 
-def test_estado_de_cuenta_manda_sobre_la_regla(client, h, tarjeta):
+def test_estado_de_cuenta_manda_sobre_la_regla(client, h, usuario1, tarjeta):
     with TestSession() as db:
-        db.add(EstadoCuenta(tarjeta_id=tarjeta["id"], periodo_inicio=date(2026, 2, 11),
+        db.add(EstadoCuenta(usuario_id=usuario1[0], tarjeta_id=tarjeta["id"], periodo_inicio=date(2026, 2, 11),
                             fecha_corte=date(2026, 3, 10), fecha_limite_pago=date(2026, 3, 25),
                             saldo_al_corte=5000, estatus="revisado"))
         db.commit()

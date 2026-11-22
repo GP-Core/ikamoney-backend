@@ -7,6 +7,9 @@ services:
             - .:/app
         env_file:
             - .env
+        environment:
+            # Sin esto el entorno por defecto es produccion (H-01/H-03). Se puede cambiar desde el .env.
+            ENTORNO: ${ENTORNO:-desarrollo}
         command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
         depends_on:

@@ -50,10 +50,9 @@ def calcular_estatus(solicitado: Optional[str], pagadas: int, num: int) -> str:
 
 # --------------------------------------------------------------- acceso
 def obtener(db: Session, usuario: Usuario, plan_id: int) -> PlanMsi:
-    """El dueño del plan se obtiene por su tarjeta (T18 §4.1: no hay usuario_id en plan_msi)."""
-    plan = db.scalar(
-        select(PlanMsi).join(Tarjeta, PlanMsi.tarjeta_id == Tarjeta.id)
-        .where(PlanMsi.id == plan_id, Tarjeta.usuario_id == usuario.id))
+    """Plan del usuario por id; inexistente o ajeno => 404. `plan_msi.usuario_id` va amarrado por
+    FK compuesta al dueño de la tarjeta, así que no hace falta el join."""
+    plan = db.scalar(select(PlanMsi).where(PlanMsi.id == plan_id, PlanMsi.usuario_id == usuario.id))
     if plan is None:
         raise ApiError(404, "MSI_NO_ENCONTRADO", "La compra a MSI no existe.")
     return plan
@@ -86,10 +85,10 @@ def a_out(p: PlanMsi) -> MsiOut:
 # ----------------------------------------------------------- operaciones
 def listar(db: Session, usuario: Usuario, tarjeta_id: Optional[int] = None,
            estatus: Optional[str] = None) -> list[MsiOut]:
-    consulta = (select(PlanMsi).join(Tarjeta, PlanMsi.tarjeta_id == Tarjeta.id)
-                .where(Tarjeta.usuario_id == usuario.id)
+    consulta = (select(PlanMsi).where(PlanMsi.usuario_id == usuario.id)
                 .order_by(PlanMsi.fecha_compra.desc(), PlanMsi.id.desc()))
     if tarjeta_id is not None:
+        tarjetas.obtener(db, usuario, tarjeta_id)   # una tarjeta ajena responde 404, no una lista vacía
         consulta = consulta.where(PlanMsi.tarjeta_id == tarjeta_id)
     if estatus:
         consulta = consulta.where(PlanMsi.estatus == estatus)
@@ -103,7 +102,7 @@ def crear(db: Session, usuario: Usuario, datos: MsiCrear) -> MsiOut:
         datos.monto_original, datos.num_mensualidades)
     validar_plan(datos.monto_original, datos.num_mensualidades, datos.mensualidades_pagadas,
                  mensualidad, datos.fecha_compra)
-    plan = PlanMsi(**datos.model_dump(exclude={"monto_mensualidad"}),
+    plan = PlanMsi(**datos.model_dump(exclude={"monto_mensualidad"}), usuario_id=usuario.id,
                    monto_mensualidad=mensualidad, origen="manual",
                    estatus=calcular_estatus(None, datos.mensualidades_pagadas,
                                             datos.num_mensualidades))

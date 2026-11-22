@@ -22,7 +22,8 @@ from app.services.alertas_reglas import reglas_vigentes
 from app.services.notificaciones import plantillas
 from app.services.notificaciones.base import ClienteCorreo, ErrorEnvio
 
-__all__ = ["ClienteCorreo", "ErrorEnvio", "cliente_correo", "enviar_pendientes"]
+__all__ = ["ClienteCorreo", "ErrorEnvio", "cliente_correo", "enviar_pendientes",
+           "enviar_recuperacion", "enviar_cambio_contrasena"]
 log = logging.getLogger(__name__)
 
 
@@ -75,3 +76,34 @@ def enviar_pendientes(db: Session, usuario: Usuario) -> int:
         db.rollback()
         log.exception("Falló el envío de alertas del usuario %s", usuario.id)
     return 0
+
+
+def _enviar_transaccional(usuario_id: int, correo: str, contenido: tuple[str, str, str], motivo: str) -> bool:
+    """Un correo que no es alerta (recuperación de contraseña). No lanza y no registra el destinatario
+    ni el contenido: solo el id del usuario y el motivo."""
+    cliente = cliente_correo()
+    if cliente is None:
+        log.warning("Sin proveedor de correo configurado: no se envió el correo de %s (usuario %s)",
+                    motivo, usuario_id)
+        return False
+    try:
+        cliente.enviar(correo, *contenido)
+        return True
+    except ErrorEnvio as error:
+        log.warning("No se pudo enviar el correo de %s (usuario %s): %s", motivo, usuario_id, error)
+    except Exception:   # noqa: BLE001 — corre en segundo plano: no debe romper nada
+        log.exception("Falló el correo de %s (usuario %s)", motivo, usuario_id)
+    return False
+
+
+def enviar_recuperacion(usuario_id: int, correo: str, nombre: str, enlace: str) -> bool:
+    """Correo con el enlace para restablecer la contraseña (RF-04). Se llama en segundo plano."""
+    return _enviar_transaccional(
+        usuario_id, correo, plantillas.armar_recuperacion(nombre, enlace, settings.recuperacion_minutos),
+        "recuperación de contraseña")
+
+
+def enviar_cambio_contrasena(usuario_id: int, correo: str, nombre: str) -> bool:
+    """Aviso de que la contraseña cambió. Se llama en segundo plano."""
+    return _enviar_transaccional(usuario_id, correo, plantillas.armar_cambio_contrasena(nombre),
+                                 "cambio de contraseña")

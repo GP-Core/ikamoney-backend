@@ -4,7 +4,12 @@ services:
         restart: unless-stopped
         env_file:
             - .env
-        command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+        environment:
+            # Fijo: un .env con otro valor no debe abrir /docs ni quitar Secure a las cookies.
+            ENTORNO: produccion
+        # --proxy-headers: la IP del cliente sale de X-Forwarded-For (la pone Caddy). Es seguro con
+        # forwarded-allow-ips=* porque el puerto 8000 solo se expone a la red de Compose (nada público).
+        command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
         expose:
             - "8000"
         depends_on:

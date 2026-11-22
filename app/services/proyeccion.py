@@ -71,9 +71,8 @@ def _datos_usuario(db: Session, usuario: Usuario):
         Gasto.usuario_id == usuario.id, Gasto.activo.is_(True))).all()
     tarjetas = db.scalars(select(Tarjeta).where(
         Tarjeta.usuario_id == usuario.id, Tarjeta.activa.is_(True)).order_by(Tarjeta.id)).all()
-    # plan_msi no tiene usuario_id (T18 §4.1): el dueño se obtiene por la tarjeta.
-    planes = db.scalars(select(PlanMsi).join(Tarjeta, PlanMsi.tarjeta_id == Tarjeta.id).where(
-        Tarjeta.usuario_id == usuario.id, PlanMsi.estatus == "activo").order_by(PlanMsi.id)).all()
+    planes = db.scalars(select(PlanMsi).where(
+        PlanMsi.usuario_id == usuario.id, PlanMsi.estatus == "activo").order_by(PlanMsi.id)).all()
     deudas = db.scalars(select(Deuda).where(
         Deuda.usuario_id == usuario.id, Deuda.estatus == "activa").order_by(Deuda.id)).all()
     return ingresos, gastos, tarjetas, planes, deudas

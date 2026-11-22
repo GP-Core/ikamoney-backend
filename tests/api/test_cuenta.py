@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 
 from app.core.database import Base
 from app.core.seguridad import crear_token, hash_contrasena
-from app.models import (Alerta, AlertaConfiguracion, Categoria, Deuda, EstadoCuenta, Gasto, Ingreso, Movimiento, PlanMsi,
+from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, Gasto, Ingreso, Movimiento, PlanMsi,
                         ScoreHistorial, Tarjeta, Usuario)
 from tests.conftest import DEUDA, TARJETA, TestSession
 
@@ -45,6 +45,9 @@ def _llenar(client, uid: int, h: dict, cat_base: int) -> None:
         return r.json()
 
     tarjeta = crear("tarjetas", TARJETA)
+    debito = crear("cuentas", {"tipo": "debito", "nombre": "Nómina", "saldo_disponible": 3000})
+    crear(f"cuentas/{debito['id']}/movimientos",
+          {"fecha": "2026-03-02", "descripcion": "Nómina", "monto": 3000, "tipo": "abono"})
     propia = crear("categorias", {"nombre": "Mascotas"})
     plan = crear("msi", {"tarjeta_id": tarjeta["id"], "categoria_id": propia["id"],
                          "descripcion": "Laptop", "monto_original": 12000,
@@ -62,12 +65,13 @@ def _llenar(client, uid: int, h: dict, cat_base: int) -> None:
     assert r.status_code == 200, r.text
     # Estado de cuenta, movimiento e historial de score no tienen endpoint de alta.
     with TestSession() as db:
-        estado = EstadoCuenta(tarjeta_id=tarjeta["id"], periodo_inicio=date(2026, 2, 11),
+        estado = EstadoCuenta(usuario_id=uid, tarjeta_id=tarjeta["id"], periodo_inicio=date(2026, 2, 11),
                               fecha_corte=date(2026, 3, 10), fecha_limite_pago=date(2026, 3, 30),
                               saldo_al_corte=5000, estatus="revisado")
         db.add(estado)
         db.flush()
-        db.add(Movimiento(estado_cuenta_id=estado.id, origen="extraido", fecha=date(2026, 3, 1),
+        db.add(Movimiento(usuario_id=uid, cuenta_id=tarjeta["id"], estado_cuenta_id=estado.id,
+                          origen="extraido", fecha=date(2026, 3, 1),
                           descripcion="Mensualidad laptop", monto=1000, tipo="mensualidad_msi",
                           categoria_id=propia["id"], plan_msi_id=plan["id"]))
         db.add(ScoreHistorial(usuario_id=uid, calculado_en=datetime(2026, 3, 15, 12, 0),
@@ -77,17 +81,16 @@ def _llenar(client, uid: int, h: dict, cat_base: int) -> None:
 
 def _conteos(uid: int) -> dict[str, int]:
     """Filas de cada tabla que pertenecen al usuario."""
-    tarjetas = select(Tarjeta.id).where(Tarjeta.usuario_id == uid)
-    estados = select(EstadoCuenta.id).where(EstadoCuenta.tarjeta_id.in_(tarjetas))
     filtros = {
         "usuario": (Usuario, Usuario.id == uid),
         "categoria": (Categoria, Categoria.usuario_id == uid),
         "ingreso": (Ingreso, Ingreso.usuario_id == uid),
         "gasto": (Gasto, Gasto.usuario_id == uid),
+        "cuenta": (Cuenta, Cuenta.usuario_id == uid),
         "tarjeta": (Tarjeta, Tarjeta.usuario_id == uid),
-        "estado_cuenta": (EstadoCuenta, EstadoCuenta.tarjeta_id.in_(tarjetas)),
-        "movimiento": (Movimiento, Movimiento.estado_cuenta_id.in_(estados)),
-        "plan_msi": (PlanMsi, PlanMsi.tarjeta_id.in_(tarjetas)),
+        "estado_cuenta": (EstadoCuenta, EstadoCuenta.usuario_id == uid),
+        "movimiento": (Movimiento, Movimiento.usuario_id == uid),
+        "plan_msi": (PlanMsi, PlanMsi.usuario_id == uid),
         "deuda": (Deuda, Deuda.usuario_id == uid),
         "score_historial": (ScoreHistorial, ScoreHistorial.usuario_id == uid),
         "alerta": (Alerta, Alerta.usuario_id == uid),

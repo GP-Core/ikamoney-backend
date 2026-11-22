@@ -3,7 +3,8 @@ import os
 # Debe existir antes de importar la app (Settings exige DATABASE_URL). Las pruebas NO usan
 # esa conexión: abajo se sustituye get_db por una base SQLite en memoria.
 os.environ.setdefault("DATABASE_URL", "sqlite://")
-os.environ["JWT_SECRET"] = "secreto-de-pruebas"
+os.environ["JWT_SECRET"] = "secreto-de-pruebas-de-al-menos-32-caracteres"   # verificar_secreto() exige 32+
+os.environ["ENTORNO"] = "desarrollo"   # cookies sin Secure: el TestClient va por http
 os.environ["CIFRADO_LLAVE"] = "cHJ1ZWJhcy1kZS1jaWZyYWRvLTMyLWJ5dGVzLS0tLS0="   # 32 bytes, solo para pruebas
 
 from datetime import date  # noqa: E402
@@ -15,6 +16,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app import models  # noqa: E402,F401
+from app.core import limites  # noqa: E402
 from app.core.database import Base, get_db  # noqa: E402
 from app.core.seguridad import crear_token  # noqa: E402
 from app.main import app  # noqa: E402
@@ -58,6 +60,7 @@ DEUDA = {"nombre": "Préstamo auto", "acreedor": "Banorte", "tipo": "credito_aut
 @pytest.fixture(autouse=True)
 def _entorno(monkeypatch):
     monkeypatch.setattr(fechas, "hoy_mx", lambda: HOY)  # "hoy" fijo: 15-mar-2026
+    limites.reiniciar_todo()   # H-02: que un contador de intentos no pase de una prueba a otra
     Base.metadata.drop_all(test_engine)
     Base.metadata.create_all(test_engine)
     yield

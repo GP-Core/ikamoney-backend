@@ -4,15 +4,16 @@ from fastapi.responses import JSONResponse
 from starlette.formparsers import MultiPartParser
 
 
-from app.api.routes import (alertas, auth, categorias, deudas, cuenta, estados_cuenta, health,
+from app.api.routes import (alertas, auth, categorias, cuentas, deudas, cuenta, estados_cuenta, health,
                             internos, movimientos, msi, priorizador, proyeccion, score, simulador, tarjetas)
 from app.core.config import settings
-from app.core import cifrado
+from app.core import cifrado, seguridad
 from app.core.errores import registrar_manejadores
 
 # Starlette pasa a un archivo temporal en disco las partes de más de 1 MB. El PDF de un estado de
 # cuenta debe quedarse en memoria (IS-02), así que el umbral se sube por encima del máximo permitido.
 cifrado.verificar_llave()   # T53b: sin llave de cifrado la API no arranca
+seguridad.verificar_secreto()   # H-01: sin JWT_SECRET propio y largo la API no arranca
 
 MultiPartParser.max_file_size = (settings.pdf_max_mb + 1) * 1024 * 1024
 
@@ -43,6 +44,26 @@ async def limitar_subida_pdf(request: Request, call_next):
     return await call_next(request)
 
 
+_METODOS_QUE_ESCRIBEN = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def verificar_origen(request: Request, call_next):
+    """Segunda capa contra CSRF (la primera es SameSite=Strict en la cookie de sesión).
+
+    Un navegador siempre manda `Origin` en las escrituras. Si viene y no es del frontend, 403. Sin `Origin`
+    (el cron, curl, las pruebas) pasa: no es un navegador que otro sitio pueda manipular.
+    """
+    if request.method in _METODOS_QUE_ESCRIBEN:
+        origen = request.headers.get("origin")
+        permitidos = {*settings.cors_origins_list, settings.frontend_url.rstrip("/")}
+        if origen is not None and origen.rstrip("/") not in permitidos:
+            return JSONResponse(status_code=403, content={
+                "codigo": "ORIGEN_NO_PERMITIDO",
+                "mensaje": "La petición no viene de un origen permitido.", "campos": []})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -65,6 +86,7 @@ app.include_router(proyeccion.router, prefix="/api/v1")
 app.include_router(estados_cuenta.router, prefix="/api/v1")
 app.include_router(score.router, prefix="/api/v1")
 app.include_router(cuenta.router, prefix="/api/v1")
+app.include_router(cuentas.router, prefix="/api/v1")   # cuentas (débito, efectivo…) y sus movimientos
 app.include_router(simulador.router, prefix="/api/v1")
 app.include_router(priorizador.router, prefix="/api/v1")
 app.include_router(alertas.router, prefix="/api/v1")

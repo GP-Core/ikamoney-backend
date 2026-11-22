@@ -23,3 +23,71 @@ def test_cors_un_origen(monkeypatch):
 def test_cors_separado_por_comas(monkeypatch):
     s = _settings(monkeypatch, " http://localhost:5173 , https://ikamoney.app,,")
     assert s.cors_origins_list == ["http://localhost:5173", "https://ikamoney.app"]  # sin espacios ni vacíos
+
+
+# ------------------------------------------------------------- JWT_SECRET y entorno (H-01)
+import pytest  # noqa: E402
+
+from app.core import seguridad  # noqa: E402
+from app.core.config import JWT_SECRET_POR_DEFECTO, settings  # noqa: E402
+
+LARGA = "una-llave-propia-larga-y-aleatoria-de-prueba-0123456789"
+
+
+def test_entorno_por_defecto_es_produccion(monkeypatch):
+    monkeypatch.delenv("ENTORNO", raising=False)
+    s = Settings(_env_file=None)
+    assert s.entorno == "produccion" and s.es_produccion
+
+
+def test_entorno_desconocido_no_arranca(monkeypatch):
+    monkeypatch.setenv("ENTORNO", "dev")   # un error de dedo no debe caer en producción ni en desarrollo
+    with pytest.raises(Exception):
+        Settings(_env_file=None)
+
+
+def test_secreto_de_fabrica_no_arranca(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", JWT_SECRET_POR_DEFECTO)
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        seguridad.verificar_secreto()
+
+
+def test_secreto_corto_no_arranca(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", "x" * 31)
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        seguridad.verificar_secreto()
+
+
+def test_secreto_vacio_no_arranca(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", "")
+    with pytest.raises(RuntimeError, match="JWT_SECRET"):
+        seguridad.verificar_secreto()
+
+
+def test_secreto_propio_y_largo_arranca(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", LARGA)
+    seguridad.verificar_secreto()   # no lanza
+
+
+def test_enlace_de_prueba_no_se_permite_en_produccion(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", LARGA)
+    monkeypatch.setattr(settings, "entorno", "produccion")
+    monkeypatch.setattr(settings, "recuperacion_enlace_prueba", True)
+    with pytest.raises(RuntimeError, match="RECUPERACION_ENLACE_PRUEBA"):
+        seguridad.verificar_secreto()
+
+
+def test_enlace_de_prueba_se_permite_en_desarrollo(monkeypatch):
+    monkeypatch.setattr(settings, "jwt_secret", LARGA)
+    monkeypatch.setattr(settings, "entorno", "desarrollo")
+    monkeypatch.setattr(settings, "recuperacion_enlace_prueba", True)
+    seguridad.verificar_secreto()
+
+
+def test_produccion_sin_correo_avisa_en_el_log(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "jwt_secret", LARGA)
+    monkeypatch.setattr(settings, "entorno", "produccion")
+    monkeypatch.setattr(settings, "correo_api_key", "")
+    with caplog.at_level("WARNING"):
+        seguridad.verificar_secreto()
+    assert "RF-04" in caplog.text

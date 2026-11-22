@@ -6,16 +6,19 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, codigo: str, mensaje: str, campos: list[dict] | None = None):
+    def __init__(self, status: int, codigo: str, mensaje: str, campos: list[dict] | None = None,
+                 cabeceras: dict[str, str] | None = None):
         self.status, self.codigo, self.mensaje, self.campos = status, codigo, mensaje, campos or []
+        self.cabeceras = cabeceras   # p. ej. Retry-After en un 429
 
 
 def campo_error(campo: str, mensaje: str) -> dict:
     return {"campo": campo, "mensaje": mensaje}
 
 
-def _json(status: int, codigo: str, mensaje: str, campos: list[dict] | None = None) -> JSONResponse:
-    return JSONResponse(status_code=status,
+def _json(status: int, codigo: str, mensaje: str, campos: list[dict] | None = None,
+          cabeceras: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(status_code=status, headers=cabeceras,
                         content={"codigo": codigo, "mensaje": mensaje, "campos": campos or []})
 
 
@@ -77,7 +80,7 @@ _CODIGOS_HTTP = {401: "NO_AUTENTICADO", 404: "NO_ENCONTRADO", 405: "METODO_NO_PE
 def registrar_manejadores(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api(_: Request, exc: ApiError):
-        return _json(exc.status, exc.codigo, exc.mensaje, exc.campos)
+        return _json(exc.status, exc.codigo, exc.mensaje, exc.campos, exc.cabeceras)
 
     app.add_exception_handler(RequestValidationError, _validacion)
 

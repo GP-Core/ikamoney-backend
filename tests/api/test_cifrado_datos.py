@@ -134,5 +134,6 @@ def test_sin_confirmar_el_respaldo_no_escribe(capsys):
 
 def test_la_migracion_cubre_todas_las_columnas_cifradas():
     cubiertas = {(t, c) for t, cols in migrar_cifrado._tablas().items() for c, _, _ in cols}
-    assert cubiertas == {(t, c) for t, c, _, _ in COLUMNAS_CIFRADAS}
+    # `cuenta` nació cifrada: no hay montos en claro que migrar, por eso no está en la migración
+    assert cubiertas == {(t, c) for t, c, _, _ in COLUMNAS_CIFRADAS if t != "cuenta"}
     assert set(migrar_cifrado.CHECKS_AL_REVERTIR) <= set(migrar_cifrado._tablas())

@@ -1,21 +1,33 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # El .env vive en la raíz del repo (una carpeta arriba de backend/)
 ROOT_ENV = Path(__file__).resolve().parents[3] / ".env"
 
+# Valor de fábrica de JWT_SECRET: es público (está en el repositorio), así que seguridad.verificar_secreto()
+# impide arrancar con él (H-01).
+JWT_SECRET_POR_DEFECTO = "cambia_esto_en_produccion"
+JWT_SECRET_MIN_CARACTERES = 32
+
 
 class Settings(BaseSettings):
     database_url: str
+    # "produccion" por defecto: olvidar la variable deja la opción segura (cookies Secure, sin /docs).
+    # En desarrollo el Compose de desarrollo la fija en "desarrollo"; sin Docker, exporta ENTORNO=desarrollo.
+    entorno: Literal["desarrollo", "produccion"] = "produccion"
     # Texto separado por comas (no lista): así CORS_ORIGINS se escribe en el .env sin formato JSON
     cors_origins: str = "http://localhost:5173,https://ikamoney-dun.vercel.app"
     ai_api_key: str = ""
 
     # --- Autenticación (T17: JWT, vence en 24 h) ---
-    jwt_secret: str = "cambia_esto_en_produccion"
+    jwt_secret: str = JWT_SECRET_POR_DEFECTO
     jwt_algorithm: str = "HS256"
     jwt_horas: int = 24
+    # Transición: true devuelve además el token en el cuerpo de login y registro (un frontend viejo o un
+    # cliente sin cookies). Por defecto solo viaja en la cookie HttpOnly, que el JavaScript no puede leer.
+    token_en_respuesta: bool = False
 
     # --- Recuperación de contraseña (sin correo real: ver docs/AUTH.md) ---
     recuperacion_minutos: int = 30
@@ -46,6 +58,10 @@ class Settings(BaseSettings):
     pdf_max_mb: int = 10
 
     model_config = SettingsConfigDict(env_file=ROOT_ENV, extra="ignore")
+
+    @property
+    def es_produccion(self) -> bool:
+        return self.entorno == "produccion"
 
     @property
     def cors_origins_list(self) -> list[str]:

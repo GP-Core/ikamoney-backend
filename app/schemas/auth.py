@@ -58,6 +58,13 @@ class RegistroEntrada(_EntradaContrasena):
         return _validar_contrasena_nueva(v)
 
 
+def _correo_acotado(v: str) -> str:
+    v = v.strip().lower()
+    if len(v) > 255:
+        raise ValueError("Escribe un correo válido, por ejemplo nombre@correo.com.")
+    return v
+
+
 class LoginEntrada(_EntradaContrasena):
     correo: str
     contrasena: str
@@ -65,7 +72,7 @@ class LoginEntrada(_EntradaContrasena):
     @field_validator("correo")
     @classmethod
     def _correo(cls, v: str) -> str:
-        return v.strip().lower()
+        return _correo_acotado(v)
 
     @field_validator("contrasena")
     @classmethod
@@ -81,7 +88,7 @@ class RecuperarEntrada(_EntradaContrasena):
     @field_validator("correo")
     @classmethod
     def _correo(cls, v: str) -> str:
-        return v.strip().lower()
+        return _correo_acotado(v)
 
 
 class RestablecerEntrada(_EntradaContrasena):
@@ -104,10 +111,16 @@ class UsuarioOut(BaseModel):
 
 
 class SesionOut(BaseModel):
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
+    # Solo con TOKEN_EN_RESPUESTA=true (transición). Lo normal es que el token viaje en la cookie HttpOnly
+    # y estos dos campos no salgan en la respuesta.
+    access_token: str | None = None
+    token_type: Literal["bearer"] | None = "bearer"
     expira_en: int  # segundos
     usuario: UsuarioOut
+
+
+class MeOut(UsuarioOut):
+    expira_en: int  # segundos de vida que le quedan a la sesión
 
 
 class MensajeOut(BaseModel):

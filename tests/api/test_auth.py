@@ -6,9 +6,11 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.config import settings
-from app.core.seguridad import crear_token_recuperacion
+from app.core.seguridad import crear_token, crear_token_recuperacion
 from app.models import Usuario
+from app.services import notificaciones
 from tests.conftest import TestSession
+from tests.utilidades_correo import CorreoFalso
 
 REGISTRO = {"nombre": "Ana Pérez", "correo": "ana@ejemplo.com", "contrasena": "Clave1234",
             "acepta_terminos": True}
@@ -177,7 +179,7 @@ def test_restablecer_cambia_la_contrasena(client, enlace_prueba):
     _registrar(client)
     enlace = client.post(f"{BASE}/recuperar-contrasena",
                          json={"correo": "ana@ejemplo.com"}).json()["enlace_prueba"]
-    assert enlace.startswith(f"{settings.frontend_url}/restablecer-contrasena?token=")
+    assert enlace.startswith(f"{settings.frontend_url}/restablecer-contrasena#token=")
     token = _token_de(enlace)
     r = client.post(f"{BASE}/restablecer-contrasena", json={"token": token, "contrasena": "Nueva12345"})
     assert r.status_code == 204
@@ -232,3 +234,120 @@ def test_restablecer_contrasena_debil(client, enlace_prueba):
     # el enlace sigue sirviendo: la validación falló antes de usarlo
     assert client.post(f"{BASE}/restablecer-contrasena",
                        json={"token": token, "contrasena": "Nueva12345"}).status_code == 204
+
+
+# ------------------------------------------------------------------- JWT estricto (H-01 / A7)
+def _re_firmar(token: str, **cambios) -> str:
+    """Decodifica un token propio, aplica cambios (None = quitar el claim) y lo firma de nuevo."""
+    datos = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    for clave, valor in cambios.items():
+        if valor is None:
+            datos.pop(clave, None)
+        else:
+            datos[clave] = valor
+    return jwt.encode(datos, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def test_token_de_sesion_trae_iat_y_jti_distintos_en_cada_emision():
+    a, b = crear_token(7), crear_token(7)
+    da = jwt.decode(a, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    db_ = jwt.decode(b, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    assert {"sub", "iat", "exp", "jti"} <= set(da)
+    assert da["jti"] != db_["jti"]
+
+
+@pytest.mark.parametrize("claim", ["exp", "iat", "sub"])
+def test_token_de_sesion_sin_claim_obligatorio_no_sirve(client, h, claim):
+    token = _re_firmar(h["Authorization"].split()[1], **{claim: None})
+    r = client.get(f"{BASE}/me", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401 and r.json()["codigo"] == "TOKEN_INVALIDO"
+
+
+def test_token_de_sesion_con_firma_ajena_no_sirve(client, h):
+    token = jwt.encode({"sub": "1", "iat": datetime.now(timezone.utc),
+                        "exp": datetime.now(timezone.utc) + timedelta(hours=1)},
+                       "otra-llave-que-no-es-la-del-servidor-1234567890", algorithm="HS256")
+    r = client.get(f"{BASE}/me", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401
+
+
+@pytest.mark.parametrize("claim", ["exp", "iat"])
+def test_token_de_recuperacion_sin_claim_obligatorio_no_sirve(client, claim):
+    uid = _registrar(client).json()["usuario"]["id"]
+    with TestSession() as db:
+        token = _re_firmar(crear_token_recuperacion(db.get(Usuario, uid)), **{claim: None})
+    r = client.post(f"{BASE}/restablecer-contrasena", json={"token": token, "contrasena": "Nueva12345"})
+    assert r.status_code == 400 and r.json()["codigo"] == "ENLACE_INVALIDO"
+
+
+# ------------------------------------------------------- correo de recuperación (RF-04 / A2 / A8)
+@pytest.fixture
+def correo(monkeypatch):
+    falso = CorreoFalso()
+    monkeypatch.setattr(notificaciones, "cliente_correo", lambda: falso)
+    return falso
+
+
+def _recuperar(client, correo_usuario: str):
+    return client.post(f"{BASE}/recuperar-contrasena", json={"correo": correo_usuario})
+
+
+def test_recuperar_envia_el_enlace_por_correo_con_el_token_en_el_fragmento(client, correo):
+    _registrar(client)
+    r = _recuperar(client, "ana@ejemplo.com")
+    assert r.status_code == 200 and "enlace_prueba" not in r.json()   # sin modo de prueba no se expone
+    assert len(correo.enviados) == 1
+    destinatario, asunto, texto, html = correo.enviados[0]
+    assert destinatario == "ana@ejemplo.com" and "contraseña" in asunto
+    assert f"{settings.frontend_url}/restablecer-contrasena#token=" in texto
+    assert "?token=" not in texto and "?token=" not in html
+    assert "Ana Pérez" in texto
+    # el enlace del correo sirve de verdad
+    token = _token_de(texto.split("Crear una contraseña nueva:")[1].split()[0])
+    assert client.post(f"{BASE}/restablecer-contrasena",
+                       json={"token": token, "contrasena": "Nueva12345"}).status_code == 204
+
+
+def test_recuperar_no_envia_nada_si_el_correo_no_existe_y_responde_igual(client, correo):
+    _registrar(client)
+    existe = _recuperar(client, "ana@ejemplo.com")
+    no_existe = _recuperar(client, "nadie@ejemplo.com")
+    assert existe.status_code == no_existe.status_code == 200
+    assert existe.json() == no_existe.json()
+    assert [c[0] for c in correo.enviados] == ["ana@ejemplo.com"]
+
+
+def test_recuperar_con_el_proveedor_caido_responde_igual(client, monkeypatch):
+    _registrar(client)
+    monkeypatch.setattr(notificaciones, "cliente_correo", lambda: CorreoFalso(falla=True))
+    r = _recuperar(client, "ana@ejemplo.com")
+    assert r.status_code == 200 and r.json()["mensaje"].startswith("Si el correo está registrado")
+
+
+def test_recuperar_sin_proveedor_configurado_responde_igual(client, monkeypatch):
+    _registrar(client)
+    monkeypatch.setattr(notificaciones, "cliente_correo", lambda: None)
+    assert _recuperar(client, "ana@ejemplo.com").status_code == 200
+
+
+def test_el_correo_de_recuperacion_no_lleva_el_token_en_el_asunto(client, correo):
+    _registrar(client)
+    _recuperar(client, "ana@ejemplo.com")
+    assert "eyJ" not in correo.enviados[0][1]
+
+
+def test_restablecer_avisa_por_correo_que_la_contrasena_cambio(client, correo):
+    _registrar(client)
+    _recuperar(client, "ana@ejemplo.com")
+    token = _token_de(correo.enviados[0][2].split("Crear una contraseña nueva:")[1].split()[0])
+    r = client.post(f"{BASE}/restablecer-contrasena", json={"token": token, "contrasena": "Nueva12345"})
+    assert r.status_code == 204
+    assert len(correo.enviados) == 2
+    destinatario, asunto, texto, _ = correo.enviados[1]
+    assert destinatario == "ana@ejemplo.com" and "cambió" in asunto
+    assert "Nueva12345" not in texto and token not in texto
+
+
+def test_restablecer_con_enlace_invalido_no_manda_aviso(client, correo):
+    r = client.post(f"{BASE}/restablecer-contrasena", json={"token": "basura", "contrasena": "Nueva12345"})
+    assert r.status_code == 400 and correo.enviados == []
