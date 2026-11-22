@@ -64,7 +64,8 @@ Abre `.env` y cambia los valores `cambia_esto`:
 | `MYSQL_USER` / `MYSQL_PASSWORD` | Usuario y contraseña de la aplicación |
 | `MYSQL_PORT` | Puerto de MySQL **en tu computadora**. Por defecto `3307`; si ya lo usas, cámbialo |
 | `DATABASE_URL` | `mysql+pymysql://<MYSQL_USER>:<MYSQL_PASSWORD>@db:3306/<MYSQL_DATABASE>` |
-| `JWT_SECRET` | Una cadena larga y aleatoria para firmar los tokens |
+| `JWT_SECRET` | **Obligatoria.** Cadena larga y aleatoria (mínimo 32 caracteres) para firmar los tokens: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Sin ella, o con la de fábrica, la API no arranca (H-01) |
+| `ENTORNO` | `desarrollo` o `produccion` (si falta, `produccion`: cookies `Secure`, sin `/docs`). El Compose de desarrollo lo fija en `desarrollo` |
 | `CIFRADO_LLAVE` | **Obligatoria.** 32 bytes en base64 con los que se cifran los montos sensibles (T53b); sin ella la API no arranca. Cómo generarla y por qué guardarla aparte: [docs/CIFRADO.md](docs/CIFRADO.md) |
 | `CRON_SECRET` · `CORREO_API_KEY` · `CORREO_REMITENTE` | Revisión diaria de alertas y correo (T47/T50). Opcionales: ver [docs/NOTIFICACIONES.md](docs/NOTIFICACIONES.md) |
 | `CORS_ORIGINS` | Orígenes del frontend, separados por comas (por defecto `http://localhost:5173`) |
@@ -86,6 +87,7 @@ MYSQL_PORT=3307
 DATABASE_URL=mysql+pymysql://ikamoney:ClaveApp456@db:3306/ikamoney
 CORS_ORIGINS=http://localhost:5173
 AI_API_KEY=
+ENTORNO=desarrollo
 JWT_SECRET=pon-aqui-una-cadena-larga-y-aleatoria
 CIFRADO_LLAVE=genera-una-con-el-comando-de-docs-CIFRADO.md
 ```

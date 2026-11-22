@@ -86,7 +86,7 @@ Otras convenciones:
 
 - **PUT parcial**: solo cambia lo que se envía. Se valida el estado final completo.
 - Los montos salen como **número JSON**, no como texto.
-- Los campos derivados **se calculan, no se guardan**: `mensualidades_restantes`, `saldo_pendiente`, `credito_disponible`, `porcentaje_limite_usado`, próximas fechas y el estatus de una deuda.
+- Los campos derivados **se calculan, no se guardan** (`credito_disponible` = límite − saldo − lo que falta de los MSI activos): `mensualidades_restantes`, `saldo_pendiente`, `credito_disponible`, `porcentaje_limite_usado`, próximas fechas y el estatus de una deuda.
 - Las fechas "de hoy" usan la hora de la Ciudad de México.
 
 ---
@@ -137,6 +137,7 @@ Otras convenciones:
 - `mensualidades_pagadas` entre 0 y el total (`MSI_PAGADAS_EXCEDEN`).
 - `monto_mensualidad × num_mensualidades = monto_original`, con tolerancia de 1 centavo por mensualidad (`MSI_MONTOS_INCOHERENTES`).
 - `fecha_compra` no puede ser futura (`FECHA_INVALIDA`).
+- Lo que falta pagar del plan (mensualidad × restantes) debe caber en el crédito disponible de la tarjeta: límite − saldo − lo que falta de sus demás MSI activos (`CREDITO_INSUFICIENTE`). Al editar solo se rechaza si el pendiente aumenta, y un plan liquidado o cancelado no ocupa crédito.
 
 ### 4.3 Reglas de cálculo
 
@@ -268,7 +269,7 @@ T17 define una sola ruta para movimientos y T18 usa dos tablas (`ingreso` y `gas
 | `tipo` | Tabla `ingreso` o `gasto` | `ingreso` / `gasto` |
 | `concepto` | `descripcion` | 1 a 120 caracteres |
 | `monto` | `monto` | > 0, máximo 2 decimales |
-| `frecuencia` | `frecuencia` | `unico`, `semanal`, `quincenal`, `mensual` |
+| `frecuencia` | `frecuencia` | `unico`, `semanal`, `quincenal`, `mensual`, `anual` |
 | `fecha` | `fecha_inicio` | En `unico` es la fecha del movimiento |
 | `fecha_fin` | `fecha_fin` | Opcional; no menor que `fecha` |
 | `clase` | `gasto.tipo` | `fijo` / `variable`; solo gastos |
@@ -295,6 +296,7 @@ T17 define una sola ruta para movimientos y T18 usa dos tablas (`ingreso` y `gas
 - **`mensual`**: el día de `fecha`; si el mes es más corto, el último día.
 - **`quincenal`**: dos veces al mes (el día de `fecha` ajustado a la primera quincena y 15 días después).
 - **`semanal`**: cada 7 días contados desde `fecha`.
+- **`anual`**: una vez al año, en el mes y el día de `fecha` (un 29 de febrero cae en el 28 si el año no es bisiesto).
 - **`unico`**: solo en su fecha.
 
 Los totales del mes son `ingresos`, `gastos`, `gastos_fijos`, `gastos_variables` y `balance`.
@@ -480,7 +482,7 @@ Devuelve `{"mes", "totales", "movimientos"}`. `totales` trae `ingresos`, `gastos
 | `tipo` | texto | Sí | `ingreso` o `gasto` |
 | `concepto` | texto | Sí | 1 a 120 caracteres |
 | `monto` | dinero | Sí | > 0 |
-| `frecuencia` | texto | No (`unico`) | `unico`, `semanal`, `quincenal`, `mensual` |
+| `frecuencia` | texto | No (`unico`) | `unico`, `semanal`, `quincenal`, `mensual`, `anual` |
 | `fecha` | fecha | Sí | Inicio, o fecha del movimiento si es `unico` |
 | `fecha_fin` | fecha | No | No menor que `fecha` |
 | `clase` | texto | Solo gastos | `fijo` o `variable`; prohibida en ingresos |
@@ -515,6 +517,7 @@ Devuelve `{"mes", "totales", "movimientos"}`. `totales` trae `ingresos`, `gastos
 | `CATEGORIA_DUPLICADA` | 400 | Nombre de categoría repetido |
 | `MSI_MONTOS_INCOHERENTES` | 422 | La mensualidad por los meses no iguala el monto |
 | `MSI_PAGADAS_EXCEDEN` | 422 | Más mensualidades pagadas que el total |
+| `CREDITO_INSUFICIENTE` | 422 | El MSI no cabe en el crédito disponible de la tarjeta |
 | `FECHA_INVALIDA` | 422 | Fecha de compra futura |
 | `FECHA_FIN_INVALIDA` | 422 | `fecha_fin` anterior a `fecha` |
 | `CLASE_REQUERIDA` / `CATEGORIA_REQUERIDA` | 422 | Gasto sin clase o sin categoría |
@@ -560,7 +563,7 @@ docker compose exec api pytest -v
 2. **Quincenal** significa dos veces al mes: el día de `fecha` y 15 días después.
 3. **Gastos de tarjeta**: la tabla `gasto` es para efectivo, débito, renta, servicios, etc. Las compras con tarjeta entran por el estado de cuenta (T18) para no contarlas dos veces.
 4. **`/categorias`** solo tiene GET y POST. No hay editar ni borrar; si se agrega, borrar una categoría con gastos queda bloqueado (`RESTRICT`).
-5. **`anual`** existe en T18 pero no en T17; la API todavía no lo acepta.
+5. **`anual`** existe en T18 y desde ahora la API la acepta (T17 solo listaba cuatro frecuencias). Un gasto `fijo` puede ser anual; uno `variable` sigue siendo `unico`.
 6. **PUT parcial**: T17 lo ejemplifica con "mensualidades pagadas". Si el front manda siempre el objeto completo, funciona igual.
 7. **Supuestos no definidos en T18**:
    - `saldo_actual` de una tarjeta es ≥ 0 (no se admite saldo a favor).
@@ -573,4 +576,3 @@ docker compose exec api pytest -v
 1. **`/auth`** no forma parte de estas tareas: `app/core/seguridad.py` solo valida el JWT con el mismo `JWT_SECRET`.
 2. **`recalcular()`** (`app/services/recalculo.py`) es un gancho vacío. T17 pide recalcular score, historial y alertas en cada alta, cambio o baja; ya se invoca antes de cada commit.
 3. **Contador vs. movimientos**: T18 sugiere comprobar que `mensualidades_pagadas` coincida con los movimientos ligados a `plan_msi_id`. Se hará cuando exista el módulo de estados de cuenta; por ahora el usuario edita el contador a mano.
-4. **Frecuencia `anual`** para ingresos y gastos, si el equipo decide agregarla.

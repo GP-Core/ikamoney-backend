@@ -81,7 +81,8 @@ def test_categoria(client, h, h2, tarjeta, usuario1):
         db.commit()
         id_base, id_propia = base.id, propia.id
     assert client.post(URL, json=plan(tarjeta["id"], categoria_id=id_base), headers=h).status_code == 201
-    assert client.post(URL, json=plan(tarjeta["id"], categoria_id=id_propia), headers=h).status_code == 201
+    assert client.post(URL, json=plan(tarjeta["id"], monto_original=1200, categoria_id=id_propia),
+                       headers=h).status_code == 201
     # otro usuario no puede usar la categoría propia de este (y tampoco la tarjeta)
     t2 = client.post("/api/v1/tarjetas", json=TARJETA, headers=h2).json()
     r = client.post(URL, json=plan(t2["id"], categoria_id=id_propia), headers=h2)
@@ -156,3 +157,88 @@ def test_eliminar(client, h, tarjeta):
     r = client.delete(f"{URL}/{id_}", headers=h)
     assert r.status_code == 200 and r.json() == {"id": id_, "eliminado": True}
     assert client.get(f"{URL}/{id_}", headers=h).status_code == 404
+
+
+# ------------------------------------------------- crédito disponible y compras que no caben (B4)
+def _disponible(client, h, tarjeta_id):
+    return client.get(f"/api/v1/tarjetas/{tarjeta_id}", headers=h).json()["credito_disponible"]
+
+
+def test_el_credito_disponible_resta_lo_que_falta_de_los_msi(client, h, tarjeta):
+    assert _disponible(client, h, tarjeta["id"]) == 15000          # 20,000 − 5,000
+    client.post(URL, json=plan(tarjeta["id"], mensualidades_pagadas=2), headers=h)   # faltan 10,000
+    assert _disponible(client, h, tarjeta["id"]) == 5000
+    lista = client.get("/api/v1/tarjetas", headers=h).json()
+    assert lista[0]["credito_disponible"] == 5000
+    assert lista[0]["porcentaje_limite_usado"] == 25.0              # el uso sigue siendo saldo / límite
+
+
+def test_un_msi_liquidado_o_cancelado_no_ocupa_credito(client, h, tarjeta):
+    p = client.post(URL, json=plan(tarjeta["id"]), headers=h).json()
+    assert _disponible(client, h, tarjeta["id"]) == 3000
+    client.put(f"{URL}/{p['id']}", json={"mensualidades_pagadas": 12}, headers=h)
+    assert _disponible(client, h, tarjeta["id"]) == 15000
+    q = client.post(URL, json=plan(tarjeta["id"]), headers=h).json()
+    client.put(f"{URL}/{q['id']}", json={"estatus": "cancelado"}, headers=h)
+    assert _disponible(client, h, tarjeta["id"]) == 15000
+
+
+def test_un_msi_que_no_cabe_se_rechaza(client, h, tarjeta):
+    r = client.post(URL, json=plan(tarjeta["id"], monto_original=15012), headers=h)   # disponible: 15,000
+    assert r.status_code == 422 and r.json()["codigo"] == "CREDITO_INSUFICIENTE"
+    assert r.json()["campos"][0]["campo"] == "monto_original"
+    assert not any(ch.isdigit() for ch in r.json()["mensaje"])      # IC-07: sin montos en el texto
+    assert client.get(URL, headers=h).json() == []
+    assert client.post(URL, json=plan(tarjeta["id"], monto_original=15000), headers=h).status_code == 201
+
+
+def test_el_segundo_msi_cuenta_el_pendiente_del_primero(client, h, tarjeta):
+    assert client.post(URL, json=plan(tarjeta["id"]), headers=h).status_code == 201   # quedan 3,000
+    r = client.post(URL, json=plan(tarjeta["id"], monto_original=3600), headers=h)
+    assert r.status_code == 422 and r.json()["codigo"] == "CREDITO_INSUFICIENTE"
+    assert client.post(URL, json=plan(tarjeta["id"], monto_original=3600, mensualidades_pagadas=2),
+                       headers=h).status_code == 201                                   # faltan 3,000
+
+
+def test_un_msi_con_todas_las_mensualidades_pagadas_siempre_cabe(client, h, tarjeta):
+    r = client.post(URL, json=plan(tarjeta["id"], monto_original=90000, mensualidades_pagadas=12), headers=h)
+    assert r.status_code == 201 and r.json()["estatus"] == "liquidado"
+
+
+def test_editar_un_msi_que_ya_existe_sin_aumentarlo_no_se_rechaza(client, h, tarjeta):
+    p = client.post(URL, json=plan(tarjeta["id"], monto_original=15000), headers=h).json()   # llena la tarjeta
+    assert _disponible(client, h, tarjeta["id"]) == 0
+    assert client.put(f"{URL}/{p['id']}", json={"descripcion": "Otra"}, headers=h).status_code == 200
+    assert client.put(f"{URL}/{p['id']}", json={"mensualidades_pagadas": 3}, headers=h).status_code == 200
+    aumento = client.put(f"{URL}/{p['id']}", json={"monto_original": 15600, "mensualidades_pagadas": 3},
+                         headers=h)
+    assert aumento.status_code == 200          # faltan 11,700: menos que antes, no se rechaza
+    r = client.put(f"{URL}/{p['id']}", json={"monto_original": 24000}, headers=h)   # faltan 18,000 > 15,000
+    assert r.status_code == 422 and r.json()["codigo"] == "CREDITO_INSUFICIENTE"
+
+
+def test_mover_un_msi_a_otra_tarjeta_revisa_el_cupo_de_la_nueva(client, h, tarjeta):
+    chica = client.post("/api/v1/tarjetas", headers=h,
+                        json={**TARJETA, "nombre": "Chica", "limite_credito": 5000, "saldo_actual": 0}).json()
+    p = client.post(URL, json=plan(tarjeta["id"]), headers=h).json()
+    r = client.put(f"{URL}/{p['id']}", json={"tarjeta_id": chica["id"]}, headers=h)
+    assert r.status_code == 422 and r.json()["codigo"] == "CREDITO_INSUFICIENTE"
+
+
+def test_la_tarjeta_y_el_simulador_dan_el_mismo_disponible(client, h, tarjeta):
+    client.post(URL, json=plan(tarjeta["id"]), headers=h)                           # disponible: 3,000
+    client.post("/api/v1/movimientos", headers=h, json={          # el simulador pide algo de qué partir
+        "tipo": "ingreso", "concepto": "Sueldo", "monto": 20000, "frecuencia": "mensual",
+        "fecha": "2026-01-01"})
+    cuerpo = {"descripcion": "TV", "prioridad": "media", "ahorro_inicial": 0,
+              "escenarios": [{"tipo": "msi", "tarjeta_id": tarjeta["id"], "meses": 6}]}
+
+    def simular(precio):
+        r = client.post("/api/v1/simulador/calcular", headers=h, json={**cuerpo, "precio": precio})
+        assert r.status_code == 200, r.text
+        return {e["id"]: e for e in r.json()["escenarios"]}[f"msi-{tarjeta['id']}-6"]
+
+    assert _disponible(client, h, tarjeta["id"]) == 3000
+    assert simular(3000)["aplica"] is True
+    rechazado = simular(3000.01)
+    assert rechazado["aplica"] is False and rechazado["motivo"]["codigo"] == "LIMITE_INSUFICIENTE"

@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import Db, UsuarioActual
+from app.api.deps import Db, IdRuta, UsuarioActual
 from app.schemas.base import EliminadoOut
 from app.schemas.cuenta_financiera import (CuentaCrear, CuentaEditar, CuentaEliminadaOut, CuentaOut,
                                            ListaMovimientosCuentaOut, MovimientoCuentaCrear,
@@ -33,26 +33,26 @@ def crear(body: CuentaCrear, db: Db, usuario: UsuarioActual):
 
 
 @router.get("/{id}", response_model=CuentaOut, summary="Detalle de una cuenta")
-def detalle(id: int, db: Db, usuario: UsuarioActual):
+def detalle(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.detalle(db, usuario, id)
 
 
 @router.put("/{id}", response_model=CuentaOut,
             summary="Edita una cuenta (solo cambia los campos enviados; el tipo no se edita)")
-def editar(id: int, body: CuentaEditar, db: Db, usuario: UsuarioActual):
+def editar(id: IdRuta, body: CuentaEditar, db: Db, usuario: UsuarioActual):
     return servicio.editar(db, usuario, id, body)
 
 
 @router.delete("/{id}", response_model=CuentaEliminadaOut,
                summary="Elimina la cuenta y, en cascada, sus movimientos")
-def eliminar(id: int, db: Db, usuario: UsuarioActual):
+def eliminar(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.eliminar(db, usuario, id)
 
 
 # ------------------------------------------------------------ movimientos
 @router.get("/{id}/movimientos", response_model=ListaMovimientosCuentaOut,
             summary="Movimientos de la cuenta en un mes, con totales")
-def listar_movimientos(id: int, db: Db, usuario: UsuarioActual,
+def listar_movimientos(id: IdRuta, db: Db, usuario: UsuarioActual,
                        mes: Optional[str] = Query(None, pattern=r"^20\d{2}-(0[1-9]|1[0-2])$",
                                                   description="AAAA-MM; por defecto, el mes actual"),
                        estado_cuenta_id: Optional[int] = Query(
@@ -62,17 +62,17 @@ def listar_movimientos(id: int, db: Db, usuario: UsuarioActual,
 
 @router.post("/{id}/movimientos", response_model=MovimientoCuentaOut, status_code=201,
              summary="Registra un movimiento a mano (sin estado de cuenta)")
-def crear_movimiento(id: int, body: MovimientoCuentaCrear, db: Db, usuario: UsuarioActual):
+def crear_movimiento(id: IdRuta, body: MovimientoCuentaCrear, db: Db, usuario: UsuarioActual):
     return movimientos.crear(db, usuario, id, body)
 
 
 @router.put("/{id}/movimientos/{mov_id}", response_model=MovimientoCuentaOut,
             summary="Edita un movimiento (solo cambia los campos enviados)")
-def editar_movimiento(id: int, mov_id: int, body: MovimientoCuentaEditar, db: Db, usuario: UsuarioActual):
+def editar_movimiento(id: IdRuta, mov_id: IdRuta, body: MovimientoCuentaEditar, db: Db, usuario: UsuarioActual):
     return movimientos.editar(db, usuario, id, mov_id, body)
 
 
 @router.delete("/{id}/movimientos/{mov_id}", response_model=EliminadoOut,
                summary="Elimina un movimiento")
-def eliminar_movimiento(id: int, mov_id: int, db: Db, usuario: UsuarioActual):
+def eliminar_movimiento(id: IdRuta, mov_id: IdRuta, db: Db, usuario: UsuarioActual):
     return movimientos.eliminar(db, usuario, id, mov_id)

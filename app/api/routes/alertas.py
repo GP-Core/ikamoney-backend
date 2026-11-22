@@ -1,16 +1,15 @@
 """Centro de notificaciones y configuración de alertas (T47, T48, T49). Solo HTTP: la lógica vive en
 app/services/alertas.py."""
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Query
 
-from app.api.deps import Db, UsuarioActual
+from app.api.deps import Db, IdRuta, UsuarioActual
 from app.schemas.alerta import (AlertaLeer, AlertaOut, AlertasOut, ConfiguracionEditar,
                                 ConfiguracionOut)
 from app.services import alertas as servicio
 
 router = APIRouter(prefix="/alertas", tags=["Alertas"])
-MAX_ID = 2**63 - 1   # BIGINT: un id mayor no puede existir y la base lo rechazaría con un 500
 
 
 @router.get("", response_model=AlertasOut,
@@ -35,5 +34,5 @@ def cambiar_configuracion(datos: ConfiguracionEditar, db: Db, usuario: UsuarioAc
 
 
 @router.patch("/{alerta_id}", response_model=AlertaOut, summary="Marca una alerta como leída o no leída")
-def marcar_leida(alerta_id: Annotated[int, Path(ge=1, le=MAX_ID)], datos: AlertaLeer, db: Db, usuario: UsuarioActual):
+def marcar_leida(alerta_id: IdRuta, datos: AlertaLeer, db: Db, usuario: UsuarioActual):
     return servicio.marcar_leida(db, usuario, alerta_id, datos.leida)

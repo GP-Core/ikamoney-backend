@@ -10,7 +10,7 @@ from app.core.errores import ApiError, campo_error
 from app.models import PlanMsi, Tarjeta, Usuario
 from app.schemas.base import EliminadoOut
 from app.schemas.msi import MsiCrear, MsiEditar, MsiOut
-from app.services import categorias, fechas, tarjetas
+from app.services import categorias, fechas, formulas, tarjetas
 from app.services.comunes import confirmar
 
 
@@ -39,6 +39,24 @@ def validar_plan(monto_original: Decimal, num: int, pagadas: int, mensualidad: D
     if fecha_compra > fechas.hoy_mx():
         raise ApiError(422, "FECHA_INVALIDA", "La fecha de compra no puede ser futura.",
                        [campo_error("fecha_compra", "No puede ser futura.")])
+
+
+def _validar_cupo(db: Session, tarjeta: Tarjeta, pendiente_nuevo: Decimal,
+                  pendiente_anterior: Decimal = Decimal("0"), excluir_id: Optional[int] = None) -> None:
+    """Una compra a MSI no cabe si lo que falta pagar rebasa el crédito disponible de la tarjeta
+    (límite − saldo − lo que falta de sus demás MSI), como el LIMITE_INSUFICIENTE del simulador.
+    Al editar solo se rechaza si el pendiente aumenta: un plan viejo no se vuelve inválido."""
+    if pendiente_nuevo <= 0 or pendiente_nuevo <= pendiente_anterior:
+        return
+    otros = db.scalars(select(PlanMsi).where(
+        PlanMsi.tarjeta_id == tarjeta.id, PlanMsi.estatus == "activo",
+        *([PlanMsi.id != excluir_id] if excluir_id is not None else []))).all()
+    ocupado = formulas.pendiente_msi_por_tarjeta(otros).get(tarjeta.id, Decimal("0"))
+    disponible = tarjeta.limite_credito - tarjeta.saldo_actual - ocupado
+    if pendiente_nuevo > disponible:
+        raise ApiError(422, "CREDITO_INSUFICIENTE",
+                       "La compra no cabe en el crédito disponible de la tarjeta.",
+                       [campo_error("monto_original", "Supera el crédito disponible de la tarjeta.")])
 
 
 def calcular_estatus(solicitado: Optional[str], pagadas: int, num: int) -> str:
@@ -96,12 +114,14 @@ def listar(db: Session, usuario: Usuario, tarjeta_id: Optional[int] = None,
 
 
 def crear(db: Session, usuario: Usuario, datos: MsiCrear) -> MsiOut:
-    _tarjeta_para_msi(db, usuario, datos.tarjeta_id)
+    tarjeta = _tarjeta_para_msi(db, usuario, datos.tarjeta_id)
     _validar_categoria(db, usuario, datos.categoria_id)
     mensualidad = datos.monto_mensualidad or mensualidad_calculada(
         datos.monto_original, datos.num_mensualidades)
     validar_plan(datos.monto_original, datos.num_mensualidades, datos.mensualidades_pagadas,
                  mensualidad, datos.fecha_compra)
+    _validar_cupo(db, tarjeta, formulas.pendiente_msi(mensualidad, datos.num_mensualidades,
+                                                      datos.mensualidades_pagadas))
     plan = PlanMsi(**datos.model_dump(exclude={"monto_mensualidad"}), usuario_id=usuario.id,
                    monto_mensualidad=mensualidad, origen="manual",
                    estatus=calcular_estatus(None, datos.mensualidades_pagadas,
@@ -119,8 +139,11 @@ def editar(db: Session, usuario: Usuario, plan_id: int, datos: MsiEditar) -> Msi
     plan = obtener(db, usuario, plan_id)
     cambios = datos.model_dump(exclude_unset=True)
 
-    if "tarjeta_id" in cambios and cambios["tarjeta_id"] != plan.tarjeta_id:
-        _tarjeta_para_msi(db, usuario, cambios["tarjeta_id"])
+    tarjeta_id = cambios.get("tarjeta_id", plan.tarjeta_id)
+    if tarjeta_id != plan.tarjeta_id:
+        tarjeta = _tarjeta_para_msi(db, usuario, tarjeta_id)
+    else:
+        tarjeta = tarjetas.obtener(db, usuario, tarjeta_id)
     if "categoria_id" in cambios:
         _validar_categoria(db, usuario, cambios["categoria_id"])
 
@@ -139,10 +162,16 @@ def editar(db: Session, usuario: Usuario, plan_id: int, datos: MsiEditar) -> Msi
                  fecha if "fecha_compra" in cambios else date.min)
 
     solicitado = cambios.pop("estatus", None) or ("cancelado" if plan.estatus == "cancelado" else None)
+    estatus = calcular_estatus(solicitado, pagadas, num)
+    if estatus == "activo":
+        anterior = (formulas.pendiente_msi(plan.monto_mensualidad, plan.num_mensualidades,
+                                           plan.mensualidades_pagadas)
+                    if plan.estatus == "activo" and plan.tarjeta_id == tarjeta_id else Decimal("0"))
+        _validar_cupo(db, tarjeta, formulas.pendiente_msi(mensualidad, num, pagadas), anterior, plan.id)
     for campo, valor in cambios.items():
         setattr(plan, campo, valor)
     plan.monto_mensualidad = mensualidad
-    plan.estatus = calcular_estatus(solicitado, pagadas, num)
+    plan.estatus = estatus
     confirmar(db, usuario)
     return a_out(plan)
 

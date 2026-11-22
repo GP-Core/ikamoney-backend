@@ -50,6 +50,7 @@ class ResumenOut(BaseModel):
 
 class SupuestosOut(BaseModel):
     ahorro_inicial: Dinero
+    origen_ahorro: Literal["cuentas", "parametro"]   # de dónde salió: suma de cuentas o ?ahorro_inicial=
     gastos_variables_estimados: Dinero
     base_gastos_variables: BaseGastosVariables
     pago_tarjetas: Literal["minimo"]    # todavía no se captura un pago planeado por tarjeta

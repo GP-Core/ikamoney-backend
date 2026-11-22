@@ -201,3 +201,49 @@ Límites conocidos:
 - En memoria, Python no garantiza sobrescribir los bytes al liberarlos; se descartan, no se "destruyen".
 - RNF-23 (que Gemini no conserve el PDF): lo que se envía es el **texto ya anonimizado**, nunca el PDF. Falta
   confirmar qué retiene Google según el plan contratado de la API. Pendiente de quien administre la llave.
+
+## 8. Cupo de lecturas gratis (H-04)
+
+Cada lectura gasta cuota de Gemini, así que cada usuario tiene **5 lecturas gratis en total** (`IA_EXTRACCIONES_GRATIS`).
+
+- `GET /api/v1/estados-cuenta/cupo` → `{"limite": 5, "usados": 1, "restantes": 4}` (snake_case).
+- Solo se descuentan las lecturas que terminan bien. Un PDF rechazado (ilegible, no es estado de cuenta, datos sensibles), la IA caída (503) o un error inesperado **no** gastan lectura.
+- Sin lecturas: `403 CUPO_AGOTADO` antes de procesar el PDF ("Puedes capturar los datos a mano"). La captura manual no se limita.
+- Freno de apoyo: 3 intentos cada 10 minutos por usuario (`429 DEMASIADOS_INTENTOS` con `Retry-After`), en memoria (`app/core/limites.py`, regla `EXTRAER_USUARIO`).
+- Tabla `extraccion_ia` (`usuario_id`, `estado` en_curso|exitosa, `reservada_en`): solo cuenta, no guarda nada del PDF. Se crea sola con `python -m app.crear_tablas` (no hay `ALTER`). Una reserva `en_curso` de más de 2 minutos deja de contar.
+- La reserva bloquea la fila del usuario (`SELECT ... FOR UPDATE`) para que dos subidas simultáneas no pasen el cupo; SQLite lo ignora, así que eso no se prueba en `pytest`.
+- Límite conocido: borrar la cuenta borra el contador (`CASCADE`); lo frena en parte el límite de registros por IP.
+
+## 9. Confirmar lo revisado: `POST /api/v1/estados-cuenta/confirmar` (T32, N1)
+
+Guarda en **una sola transacción** la tarjeta (nueva o actualizada), el estado de cuenta, las compras a MSI y los movimientos. Si algo falla no se guarda nada. camelCase, como `/extraer`.
+
+```jsonc
+{ "claveConfirmacion": "uuid-v4",                       // la genera el frontend una vez por revisión
+  "destino": { "tipo": "existente", "tarjetaId": 7 },   // o { "tipo": "nueva", "nombre": "BBVA Azul" }
+  "fechaCorte": "2026-03-10",                            // fecha completa (/extraer solo da el día)
+  "tarjeta": { "banco", "limiteCredito", "saldoActual", "tasaAnual", "pagoMinimo",
+               "pagoNoIntereses", "diaCorte", "diaLimitePago" },
+  "movimientos": [{ "fecha", "concepto", "monto", "origen": "extraido|manual",
+                    "editadoPorUsuario", "original": { "fecha", "concepto", "monto" } | null }],
+  "msi": [{ "descripcion", "montoTotal", "meses", "mensualidadesPagadas", "fechaCompra", "origen",
+            "editadoPorUsuario" }] }
+```
+
+- **201** `{estadoCuentaId, tarjetaId, tarjetaNueva, planesCreados, movimientosGuardados}`.
+- **Misma `claveConfirmacion`:** 200 con la misma respuesta y sin crear nada (reintentar no duplica).
+- **Errores:** 404 `TARJETA_NO_ENCONTRADA` (ajena o inexistente); 409 `ESTADO_DUPLICADO` (esa tarjeta ya tiene un estado con ese corte); 422 con el campo indexado (`msi.2.monto_original`, `movimientos.1.fecha`, `tarjeta.limite_credito`); 400 si la tarjeta está inactiva.
+- **Tarjeta nueva:** exige banco, límite, día de corte y día de pago. **Existente:** solo se actualizan los datos que vengan.
+- **Estado de cuenta:** `periodo_inicio` = día siguiente al corte anterior; `fecha_limite_pago` = primer día de pago después del corte; `estatus = revisado`; el PDF no se guarda (RN-08).
+- **Movimientos:** se guardan como `cargo` en la tarjeta, con `estado_revision` `confirmado` o `corregido` y, si vienen de la IA, lo extraído (`*_extraido`). **No cambian saldos ni alimentan proyección o score** (el saldo lo da la tarjeta).
+- Se ven en `GET /api/v1/cuentas/{id}/movimientos`.
+
+### Base de datos existente
+
+La columna `estado_cuenta.clave_confirmacion` es nueva. `crear_tablas` no altera tablas que ya existen: una sola vez, en una base creada antes de este cambio (o recrear el volumen con `docker compose down -v`):
+
+```sql
+ALTER TABLE estado_cuenta
+  ADD COLUMN clave_confirmacion CHAR(36) NULL AFTER archivo_ref,
+  ADD UNIQUE KEY uq_estado_usuario_clave (usuario_id, clave_confirmacion);
+```

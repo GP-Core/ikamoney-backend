@@ -23,7 +23,8 @@ IVA = Decimal("0.16")
 PCT_SALDO_MIN = Decimal("0.015")     # pago mínimo (a): 1.5 % del saldo + intereses (Banxico)
 PCT_LINEA_MIN = Decimal("0.0125")    # pago mínimo (b): 1.25 % de la línea de crédito (Banxico)
 UMBRAL_SALDO_CERO = Decimal("0.005")  # un saldo menor o igual se considera liquidado
-HORIZONTE_DEFECTO = 12
+HORIZONTE_DEFECTO = 12     # simulador y priorizador (T25)
+HORIZONTE_PANTALLA = 6     # por defecto de GET /proyeccion: RF-36 y US 6.4
 HORIZONTE_MIN = 3
 HORIZONTE_MAX = 24
 
@@ -145,6 +146,17 @@ def mensualidad_msi(monto: Decimal, plazo: int) -> Decimal:
 def pendiente_msi(mensualidad: Decimal, plazo: int, pagadas: int) -> Decimal:
     """Pendiente = Mensualidad × (plazo_msi − pagadas_msi)."""
     return mensualidad * max(plazo - pagadas, 0)
+
+
+def pendiente_msi_por_tarjeta(planes) -> dict[int, Decimal]:
+    """Lo que falta pagar de los MSI activos, por `tarjeta_id`. Es lo que ocupa crédito además del
+    saldo: la pantalla de tarjetas, el simulador y el alta de un MSI lo calculan con esta función."""
+    total: dict[int, Decimal] = {}
+    for p in planes:
+        if p.estatus == "activo":
+            total[p.tarjeta_id] = total.get(p.tarjeta_id, CERO) + pendiente_msi(
+                p.monto_mensualidad, p.num_mensualidades, p.mensualidades_pagadas)
+    return total
 
 
 def msi_activo_en_mes(plazo: int, pagadas: int, mes: int) -> bool:

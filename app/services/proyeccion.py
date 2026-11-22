@@ -14,7 +14,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Deuda, Gasto, Ingreso, PlanMsi, Tarjeta, Usuario
+from app.models import Cuenta, Deuda, Gasto, Ingreso, PlanMsi, Tarjeta, Usuario
 from app.schemas.proyeccion import (AvisoOut, MesOut, ProyeccionOut, ResumenOut,
                                     SupuestosOut, TarjetaMesOut)
 from app.services import fechas, formulas
@@ -76,6 +76,18 @@ def _datos_usuario(db: Session, usuario: Usuario):
     deudas = db.scalars(select(Deuda).where(
         Deuda.usuario_id == usuario.id, Deuda.estatus == "activa").order_by(Deuda.id)).all()
     return ingresos, gastos, tarjetas, planes, deudas
+
+
+# Cuentas cuyo saldo es dinero disponible hoy (T25: "efectivo y débito"). Las de crédito no cuentan.
+TIPOS_AHORRO = ("debito", "ahorro", "efectivo", "monedero")
+
+
+def ahorro_de_cuentas(db: Session, usuario: Usuario) -> Decimal:
+    """Suma de los saldos de las cuentas activas del usuario que no son de crédito. El saldo va cifrado,
+    así que se suma aquí y no en SQL; una cuenta sin saldo capturado cuenta como 0."""
+    cuentas = db.scalars(select(Cuenta).where(
+        Cuenta.usuario_id == usuario.id, Cuenta.activa.is_(True), Cuenta.tipo.in_(TIPOS_AHORRO))).all()
+    return sum((c.saldo_disponible or CERO for c in cuentas), CERO)
 
 
 # ------------------------------------------------------------- respuesta
@@ -157,14 +169,20 @@ def preparar(db: Session, usuario: Usuario, meses: int = formulas.HORIZONTE_DEFE
                        entrada=entrada)
 
 
-def calcular(db: Session, usuario: Usuario, meses: int = formulas.HORIZONTE_DEFECTO,
-             ahorro_inicial: Decimal = CERO) -> ProyeccionOut:
-    """Balance del mes en curso (mes 1) y proyección de `meses` meses (T25, Fórmulas 1 a 3)."""
+def calcular(db: Session, usuario: Usuario, meses: int = formulas.HORIZONTE_PANTALLA,
+             ahorro_inicial: Optional[Decimal] = None) -> ProyeccionOut:
+    """Balance del mes en curso (mes 1) y proyección de `meses` meses (T25, Fórmulas 1 a 3).
+
+    Sin `ahorro_inicial`, el acumulado arranca con lo que hay en las cuentas del usuario (débito, ahorro,
+    efectivo y monedero); si se manda, ese valor manda."""
+    origen = "parametro" if ahorro_inicial is not None else "cuentas"
+    if ahorro_inicial is None:
+        ahorro_inicial = ahorro_de_cuentas(db, usuario)
     prep = preparar(db, usuario, meses, ahorro_inicial)
     periodos, mes_inicio = prep.periodos, prep.mes_inicio
     tarjetas, deudas = prep.tarjetas, prep.deudas
 
-    supuestos = SupuestosOut(ahorro_inicial=_c(ahorro_inicial),
+    supuestos = SupuestosOut(ahorro_inicial=_c(ahorro_inicial), origen_ahorro=origen,
                              gastos_variables_estimados=_c(prep.gastos_variables_estimados),
                              base_gastos_variables=prep.base_gastos_variables,
                              pago_tarjetas="minimo", nota=NOTA)

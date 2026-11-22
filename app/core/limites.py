@@ -26,6 +26,8 @@ class Regla:
 LOGIN_CORREO = Regla("login-correo", 5, 15 * 60)
 RECUPERAR_CORREO = Regla("recuperar-correo", 3, 60 * 60)
 CUENTA_ELIMINAR = Regla("cuenta-eliminar", 5, 15 * 60)   # por usuario
+# Freno de apoyo al cupo de lecturas con IA (H-04): que fallos repetidos no gasten cuota. Por usuario.
+EXTRAER_USUARIO = Regla("extraer-usuario", 3, 10 * 60)
 # Por IP: solo un freno general. Detrás del proxy de Vercel muchos usuarios comparten la IP que ve la API,
 # así que los topes son holgados: no deben alcanzarse con tráfico normal (ver docs/AUTH.md).
 LOGIN_IP = Regla("login-ip", 100, 15 * 60)

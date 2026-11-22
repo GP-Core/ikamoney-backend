@@ -39,9 +39,10 @@ def test_los_datos_se_guardan_cifrados_y_la_api_responde_igual(client, h, cat):
     assert all(v.startswith(PREFIJO) for v in _crudo("tarjeta", "limite_credito") + _crudo("tarjeta", "saldo_actual"))
     assert all(v.startswith(PREFIJO) for v in _crudo("plan_msi", "monto_mensualidad"))
     assert _crudo("deuda", "pago_mensual")[1] is None                       # NULL sigue siendo NULL
-    assert _crudo("ingreso", "monto") == [20000] or Decimal(str(_crudo("ingreso", "monto")[0])) == 20000
+    assert all(v.startswith(PREFIJO) for v in _crudo("ingreso", "monto") + _crudo("gasto", "monto"))
+    assert "20000" not in _crudo("ingreso", "monto")[0]
     t = client.get("/api/v1/tarjetas", headers=h).json()[0]
-    assert (t["limite_credito"], t["saldo_actual"], t["credito_disponible"]) == (20000, 5000, 15000)
+    assert (t["limite_credito"], t["saldo_actual"], t["credito_disponible"]) == (20000, 5000, 3000)   # 20,000 − 5,000 − 12,000 que faltan del MSI
     assert client.get("/api/v1/score", headers=h).json()["estado"] == "calculado"
 
 

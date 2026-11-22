@@ -1,3 +1,11 @@
 ikamoney-fabian.mexicocentral.cloudapp.azure.com {
+    header {
+        # El sitio solo se sirve por HTTPS (RNF-12): el navegador no vuelve a intentar http durante un año.
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        -Server
+    }
     reverse_proxy api:8000
 }

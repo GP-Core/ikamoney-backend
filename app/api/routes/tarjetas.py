@@ -3,7 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import Db, UsuarioActual
+from app.api.deps import Db, IdRuta, UsuarioActual
 from app.schemas.tarjeta import (TarjetaCrear, TarjetaEditar, TarjetaEliminadaOut,
                                  TarjetaOut)
 from app.services import tarjetas as servicio
@@ -24,17 +24,17 @@ def crear(body: TarjetaCrear, db: Db, usuario: UsuarioActual):
 
 
 @router.get("/{id}", response_model=TarjetaOut, summary="Detalle de una tarjeta")
-def detalle(id: int, db: Db, usuario: UsuarioActual):
+def detalle(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.detalle(db, usuario, id)
 
 
 @router.put("/{id}", response_model=TarjetaOut,
             summary="Edita una tarjeta (solo cambia los campos enviados)")
-def editar(id: int, body: TarjetaEditar, db: Db, usuario: UsuarioActual):
+def editar(id: IdRuta, body: TarjetaEditar, db: Db, usuario: UsuarioActual):
     return servicio.editar(db, usuario, id, body)
 
 
 @router.delete("/{id}", response_model=TarjetaEliminadaOut,
                summary="Elimina la tarjeta y, en cascada, sus MSI y estados de cuenta")
-def eliminar(id: int, db: Db, usuario: UsuarioActual):
+def eliminar(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.eliminar(db, usuario, id)

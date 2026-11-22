@@ -3,7 +3,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import Db, UsuarioActual
+from app.api.deps import Db, IdRuta, UsuarioActual
 from app.schemas.base import EliminadoOut
 from app.schemas.msi import MsiCrear, MsiEditar, MsiOut
 from app.services import msi as servicio
@@ -26,16 +26,16 @@ def crear(body: MsiCrear, db: Db, usuario: UsuarioActual):
 
 
 @router.get("/{id}", response_model=MsiOut, summary="Detalle de una compra a MSI")
-def detalle(id: int, db: Db, usuario: UsuarioActual):
+def detalle(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.detalle(db, usuario, id)
 
 
 @router.put("/{id}", response_model=MsiOut,
             summary="Edita una compra a MSI (p. ej. mensualidades pagadas)")
-def editar(id: int, body: MsiEditar, db: Db, usuario: UsuarioActual):
+def editar(id: IdRuta, body: MsiEditar, db: Db, usuario: UsuarioActual):
     return servicio.editar(db, usuario, id, body)
 
 
 @router.delete("/{id}", response_model=EliminadoOut, summary="Elimina una compra a MSI")
-def eliminar(id: int, db: Db, usuario: UsuarioActual):
+def eliminar(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.eliminar(db, usuario, id)

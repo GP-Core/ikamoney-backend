@@ -63,7 +63,7 @@ def test_usuario_recien_registrado(client, h):
     d = r.json()
     assert d["estado"] == "sin_datos" and d["avisos"][0]["codigo"] == "SIN_DATOS"
     assert d["balance_mes"] is None and d["proyeccion"] == [] and d["resumen"] is None
-    assert d["mes_inicio"] == "2026-03" and d["meses"] == 12
+    assert d["mes_inicio"] == "2026-03" and d["meses"] == 6   # RF-36: 6 por defecto
 
 
 def test_perfil_t26_balance_del_mes(client, h, perfil_t26):
@@ -82,7 +82,7 @@ def test_perfil_t26_balance_del_mes(client, h, perfil_t26):
 
 
 def test_perfil_t26_proyeccion_igual_a_la_tabla(client, h, perfil_t26):
-    d = client.get(URL, params={"ahorro_inicial": 5000}, headers=h).json()
+    d = client.get(URL, params={"ahorro_inicial": 5000, "meses": 12}, headers=h).json()
     assert len(d["proyeccion"]) == 12
     for (mes, flujo, acumulado), m in zip(TABLA_T25, d["proyeccion"]):
         assert m["mes"] == mes
@@ -113,7 +113,7 @@ def test_sin_ingresos(client, h):
     assert d["estado"] == "sin_ingresos"
     codigos = [a["codigo"] for a in d["avisos"]]
     assert "SIN_INGRESOS" in codigos and "SALDO_NEGATIVO" in codigos
-    assert d["balance_mes"]["flujo"] == -1460 and d["resumen"]["meses_en_negativo"] == 12
+    assert d["balance_mes"]["flujo"] == -1460 and d["resumen"]["meses_en_negativo"] == 6   # horizonte por defecto
 
 
 def test_sin_deudas(client, h, cat):
@@ -194,3 +194,10 @@ def test_solo_lectura_no_modifica_datos(client, h, perfil_t26):
     antes = client.get("/api/v1/tarjetas", headers=h).json()
     client.get(URL, headers=h)
     assert client.get("/api/v1/tarjetas", headers=h).json() == antes
+
+def test_ingreso_anual_cuenta_solo_en_su_mes(client, h):
+    """Un ingreso anual de mayo entra en el mes 3 de la proyección (mayo de 2026) y en ningún otro."""
+    post(client, h, "movimientos", ingreso(30000, "anual", "2025-05-20"))
+    meses = client.get(URL, headers=h).json()["proyeccion"]
+    assert [m["ingresos"] for m in meses[:4]] == [0, 0, 30000, 0]
+    assert [m["ingresos"] for m in meses].count(30000) == 1

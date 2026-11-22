@@ -48,7 +48,7 @@ def test_crear_gasto_fijo_y_variable(client, h, cat):
     ({"monto": -1}, "MONTO_INVALIDO"),
     ({"monto": 10.123}, "DATOS_INVALIDOS"),
     ({"concepto": ""}, "DATOS_INVALIDOS"),
-    ({"frecuencia": "anual"}, "DATOS_INVALIDOS"),
+    ({"frecuencia": "bimestral"}, "DATOS_INVALIDOS"),
     ({"tipo": "otro"}, "DATOS_INVALIDOS"),
     ({"fecha": "15/03/2026"}, "DATOS_INVALIDOS"),
     ({"usuario_id": 1}, "DATOS_INVALIDOS"),
@@ -156,3 +156,29 @@ def test_aislamiento_entre_usuarios(client, h, h2, cat):
     for metodo, kw in [("put", {"json": {"monto": 1}}), ("delete", {})]:
         r = getattr(client, metodo)(f"{URL}/{id_}", headers=h2, **kw)
         assert r.status_code == 404 and r.json()["codigo"] == "MOVIMIENTO_NO_ENCONTRADO"
+
+
+def test_anual_cae_solo_en_su_mes(client, h, cat):
+    """T18 incluye 'anual': un ingreso y un gasto fijo anuales aparecen cada año en el mes de su fecha."""
+    assert client.post(URL, json=ingreso(concepto="Aguinaldo", frecuencia="anual", monto=30000,
+                                         fecha="2025-12-15"), headers=h).status_code == 201
+    r = client.post(URL, json=gasto(cat, concepto="Seguro del auto", frecuencia="anual", monto=9000,
+                                    fecha="2026-03-10"), headers=h)
+    assert r.status_code == 201 and r.json()["frecuencia"] == "anual"
+
+    def mes(m):
+        return client.get(URL, params={"mes": m}, headers=h).json()
+
+    marzo = mes("2026-03")
+    assert [(x["concepto"], x["fecha_ocurrencia"]) for x in marzo["movimientos"]] == [
+        ("Seguro del auto", "2026-03-10")]
+    assert marzo["totales"]["gastos_fijos"] == 9000.0
+    assert [x["concepto"] for x in mes("2026-12")["movimientos"]] == ["Aguinaldo"]
+    assert mes("2026-04")["movimientos"] == []
+    assert [x["fecha_ocurrencia"] for x in mes("2027-03")["movimientos"]] == ["2027-03-10"]
+    assert mes("2025-03")["movimientos"] == []          # antes de la fecha de inicio
+
+
+def test_gasto_variable_no_puede_ser_anual(client, h, cat):
+    r = client.post(URL, json=variable(cat, frecuencia="anual"), headers=h)
+    assert r.status_code == 422 and r.json()["codigo"] == "VARIABLE_DEBE_SER_UNICO"

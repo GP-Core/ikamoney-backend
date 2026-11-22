@@ -209,13 +209,14 @@ def marcar_leida(db: Session, usuario: Usuario, alerta_id: int, leida: bool) -> 
 # ------------------------------------------------------------------ revisión diaria (cron)
 def revision_diaria(db: Session) -> RevisionOut:
     """Revisa a todos los usuarios, uno por uno: el fallo de uno no detiene a los demás."""
-    from app.services import score
+    from app.services import resumen_mensual, score
     salida = RevisionOut(usuarios_revisados=0, alertas_nuevas=0, alertas_resueltas=0,
                          avisos_enviados=0, errores=0)
     for uid in db.scalars(select(Usuario.id).order_by(Usuario.id)).all():
         try:
             usuario = db.get(Usuario, uid)
             score.guardar_en_historial(db, usuario)
+            resumen_mensual.guardar_mes(db, usuario)
             r = revisar(db, usuario)
             db.commit()
             salida.usuarios_revisados += 1

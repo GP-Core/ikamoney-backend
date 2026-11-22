@@ -68,7 +68,7 @@ def datos_de_uno(client, h, cat):
         return r.json()
 
     tarjeta = crear("tarjetas", {**TARJETA, "saldo_actual": 15000})   # genera una alerta
-    plan = crear("msi", {"tarjeta_id": tarjeta["id"], "descripcion": "Laptop", "monto_original": 12000,
+    plan = crear("msi", {"tarjeta_id": tarjeta["id"], "descripcion": "Laptop", "monto_original": 4800,
                          "num_mensualidades": 12, "fecha_compra": "2026-01-10"})
     deuda = crear("deudas", DEUDA)
     propia = crear("categorias", {"nombre": "Mascotas"})
@@ -237,13 +237,29 @@ def test_ids_raros_en_la_url(client, h, path):
     _forma_de_error(r)
 
 
-@pytest.mark.xfail(strict=True, raises=OverflowError,
-                   reason="H-05: los ids de la URL no tienen tope; con un número gigante SQLite da 500. "
-                          "Ver docs/REVISION_T54.md")
-@pytest.mark.parametrize("modulo", ["tarjetas", "deudas", "msi"])
+@pytest.mark.parametrize("modulo", ["tarjetas", "deudas", "msi", "cuentas"])
 def test_h05_id_gigante_en_la_url(client, h, modulo):
+    """H-05: un id mayor a BIGINT se rechaza con 422 en vez de llegar a la base (500 en SQLite)."""
     r = client.get(f"/api/v1/{modulo}/99999999999999999999999", headers=h)
-    assert r.status_code == 404
+    assert r.status_code == 422, r.text
+    _forma_de_error(r)
+
+
+def test_h05_id_gigante_en_alertas_y_movimientos_de_cuenta(client, h):
+    assert client.patch("/api/v1/alertas/99999999999999999999999", headers=h,
+                        json={"leida": True}).status_code == 422
+    assert client.get("/api/v1/cuentas/1/movimientos/99999999999999999999999", headers=h).status_code in (404, 405)
+    assert client.delete("/api/v1/cuentas/1/movimientos/99999999999999999999999",
+                         headers=h).status_code == 422
+
+
+@pytest.mark.parametrize("metodo", ["put", "delete"])
+@pytest.mark.parametrize("tipo", ["ingreso", "gasto"])
+def test_h05_id_gigante_en_movimientos_da_404(client, h, metodo, tipo):
+    r = client.request(metodo, f"/api/v1/movimientos/{tipo}-99999999999999999999999", headers=h,
+                       json={"concepto": "x"} if metodo == "put" else None)
+    assert r.status_code == 404, r.text
+    assert r.json()["codigo"] == "MOVIMIENTO_NO_ENCONTRADO"
 
 
 @pytest.mark.parametrize("query", ["mes=2026-13", "mes=abc", "mes=", "mes=9999-99", "mes=2026-03&x=1"])

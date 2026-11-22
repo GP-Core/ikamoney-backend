@@ -11,8 +11,14 @@ Los montos sensibles se guardan **cifrados con AES-256-GCM** en la base de datos
 | `plan_msi` | `monto_original`, `monto_mensualidad` |
 | `estado_cuenta` | `saldo_al_corte`, `pago_minimo`, `pago_no_intereses` |
 | `movimiento` | `monto`, `monto_extraido` |
+| `ingreso` | `monto` |
+| `gasto` | `monto` |
 
-**Quedan sin cifrar, a propósito:** `ingreso.monto` y `gasto.monto` (decisión de alcance del 17-nov: IC-14 pide saldos, límites y montos de deuda; los ingresos y gastos son lo que el usuario captura a mano y pesan menos si se filtran), las tasas, los días de corte y pago, los nombres de tarjetas y deudas, y `score_historial` (guarda proporciones, no saldos). Si se decide cifrar también ingresos y gastos, es agregar dos filas a `COLUMNAS_CIFRADAS` en `app/core/cifrado.py` y correr la migración.
+**Ingresos y gastos (22-nov-2026):** `ingreso.monto` y `gasto.monto` también se cifran. Ninguna consulta SQL los filtra, ordena ni suma (los totales de `movimientos` y `proyeccion` se calculan en Python), así que no cambió ningún cálculo. Como las demás, esas dos columnas ya no tienen `CHECK` de monto: `monto > 0` lo valida el esquema (`MovimientoCrear`).
+
+**Quedan sin cifrar, a propósito:** las tasas, los días de corte y pago, los nombres de tarjetas y deudas, las descripciones y fechas de ingresos y gastos, y `score_historial` (guarda proporciones, no saldos).
+
+**Si tu base es anterior al 22-nov-2026**, `ingreso.monto` y `gasto.monto` están en `DECIMAL`: corre `python -m app.migrar_cifrado --simular` y luego `--confirmo-respaldo` (o recrea la base). Los `CHECK` se llaman `ck_ingreso_monto_positivo` / `ck_gasto_monto_positivo` en `db/schema.sql` y `ck_ingreso_monto` / `ck_gasto_monto` si la base salió de los modelos; el script quita los dos nombres.
 
 `estado_cuenta` y `movimiento` todavía no los escribe ningún endpoint; ya están listos para cuando exista `/estados-cuenta/confirmar`.
 
@@ -89,5 +95,8 @@ Las pruebas de `pytest` (SQLite) cubren la parte de datos de la migración, la i
 ## Pendiente
 
 - Rotación de llave (comando que descifre con la vieja y cifre con la nueva).
-- Cifrado de `ingreso.monto` y `gasto.monto`, si el equipo lo decide.
 - Cifrado en reposo del volumen y de los respaldos de MySQL, que es otra capa: este cifrado protege los campos, no los nombres ni las fechas.
+
+## `resumen_mensual` no se cifra (T33)
+
+La foto mensual (`resumen_mensual`: totales de ingresos, gastos, MSI y deuda, y % de utilización) guarda `DECIMAL` en claro, igual que `ingreso` y `gasto`, como definen T18 y `db/schema.sql`. Es una decisión consciente: se puede cifrar más adelante (hay que recrear la tabla y migrar).

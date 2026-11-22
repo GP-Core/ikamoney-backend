@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.core import limites
 from app.core.errores import ApiError, campo_error
 from app.core.seguridad import verificar_contrasena
-from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, Gasto, Ingreso, Movimiento, PlanMsi,
-                        ScoreHistorial, SesionCorte, Tarjeta, TokenRevocado, Usuario)
+from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, ExtraccionIa, Gasto, Ingreso,
+                        Movimiento, PlanMsi, ResumenMensual, ScoreHistorial, SesionCorte, Tarjeta, TokenRevocado, Usuario)
 from app.schemas.cuenta import CuentaEliminar
 
 
@@ -41,6 +41,8 @@ def eliminar(db: Session, usuario: Usuario, datos: CuentaEliminar) -> None:
         delete(Cuenta).where(Cuenta.usuario_id == uid),
         delete(Deuda).where(Deuda.usuario_id == uid),
         delete(ScoreHistorial).where(ScoreHistorial.usuario_id == uid),
+        delete(ExtraccionIa).where(ExtraccionIa.usuario_id == uid),
+        delete(ResumenMensual).where(ResumenMensual.usuario_id == uid),
         delete(Alerta).where(Alerta.usuario_id == uid),
         delete(AlertaConfiguracion).where(AlertaConfiguracion.usuario_id == uid),
         delete(TokenRevocado).where(TokenRevocado.usuario_id == uid),

@@ -9,12 +9,14 @@ import time
 from typing import BinaryIO, Optional
 
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
+from app.core import limites
 from app.core.config import settings
 from app.core.errores import ApiError
 from app.models import Usuario
 from app.schemas.estado_cuenta import EstadoCuentaExtraidoOut
-from app.services.estados_cuenta import archivo, deteccion, pdf, privacidad
+from app.services.estados_cuenta import archivo, cupo, deteccion, pdf, privacidad
 from app.services.estados_cuenta.conversion import a_contrato
 from app.services.estados_cuenta.esquema_ia import EstadoCuentaIA, esquema_json
 from app.services.estados_cuenta.prompt import armar_prompt
@@ -45,8 +47,9 @@ def _consultar_ia(cliente: ClienteIA, prompt: str) -> EstadoCuentaIA:
     raise IaNoDisponible("la IA no devolvió un JSON válido")
 
 
-def extraer(usuario: Usuario, contenido: Optional[BinaryIO], tipo: Optional[str],
+def extraer(db: Session, usuario: Usuario, contenido: Optional[BinaryIO], tipo: Optional[str],
             cliente: ClienteIA) -> EstadoCuentaExtraidoOut:
+    cupo.exigir_lugar(db, usuario)   # H-04: sin lecturas gratis no se procesa nada
     datos_pdf = archivo.leer(contenido, tipo, settings.pdf_max_mb * 1024 * 1024)  # ya cerrado
     try:
         texto = pdf.leer_texto(datos_pdf)
@@ -68,11 +71,20 @@ def extraer(usuario: Usuario, contenido: Optional[BinaryIO], tipo: Optional[str]
         raise _error(400, "DATOS_SENSIBLES", "Por tu seguridad no procesamos este archivo: no "
                                              "pudimos ocultar todos tus datos personales.")
 
+    # Desde aquí sí se gasta cuota de Gemini (H-04): freno por usuario y un lugar del cupo, que solo se
+    # descuenta si la lectura termina bien.
+    limites.consumir(limites.EXTRAER_USUARIO, str(usuario.id))
+    reserva = cupo.reservar(db, usuario)
     try:
-        estado = _consultar_ia(cliente, armar_prompt(texto))
+        resultado = a_contrato(_consultar_ia(cliente, armar_prompt(texto)))
     except IaNoDisponible as error:
+        cupo.liberar(db, reserva)
         # El usuario ve un mensaje genérico; la causa real queda en los logs (docker compose logs api)
         log.warning("IA no disponible: %s", error)
         raise _error(503, "IA_NO_DISPONIBLE", "La lectura automática no está disponible en este "
                                               "momento. Intenta de nuevo en unos minutos.")
-    return a_contrato(estado)
+    except BaseException:
+        cupo.liberar(db, reserva)
+        raise
+    cupo.confirmar_uso(db, reserva)
+    return resultado

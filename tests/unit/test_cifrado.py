@@ -115,9 +115,10 @@ def test_el_contexto_de_cada_columna_es_su_tabla_y_nombre():
                 assert c.type.contexto == f"{tabla.name}.{c.name}"
 
 
-def test_ingresos_y_gastos_quedan_sin_cifrar():
+def test_ingresos_y_gastos_tambien_se_cifran():
     for nombre in ("ingreso", "gasto"):
-        assert not isinstance(Base.metadata.tables[nombre].c.monto.type, DineroCifrado)
+        assert isinstance(Base.metadata.tables[nombre].c.monto.type, DineroCifrado)
+        assert not [c for c in Base.metadata.tables[nombre].constraints if "monto" in str(getattr(c, "sqltext", ""))]
 
 
 def test_en_la_base_se_guarda_cifrado_y_el_modelo_devuelve_decimal(usuario1):

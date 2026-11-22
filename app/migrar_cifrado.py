@@ -30,6 +30,8 @@ from app.core.cifrado import COLUMNAS_CIFRADAS, PREFIJO, TABLAS_NACIDAS_CIFRADAS
 # CHECK que comparan montos y hay que quitar. Los nombres difieren según cómo se creó la base
 # (db/schema.sql o create_all con los modelos), así que se buscan los dos.
 CHECKS_A_QUITAR = {
+    "ingreso": ("ck_ingreso_monto_positivo", "ck_ingreso_monto"),
+    "gasto": ("ck_gasto_monto_positivo", "ck_gasto_monto"),
     "tarjeta": ("ck_tarjeta_limite_no_negativo", "ck_tarjeta_limite", "ck_tarjeta_saldo"),
     "deuda": ("ck_deuda_monto_original_positivo", "ck_deuda_saldo_no_negativo",
               "ck_deuda_monto", "ck_deuda_saldo"),
@@ -39,6 +41,8 @@ CHECKS_A_QUITAR = {
 }
 # Los que `--revertir` vuelve a crear: los de db/schema.sql (la definición de referencia)
 CHECKS_AL_REVERTIR = {
+    "ingreso": (("ck_ingreso_monto_positivo", "monto > 0"),),
+    "gasto": (("ck_gasto_monto_positivo", "monto > 0"),),
     "tarjeta": (("ck_tarjeta_limite_no_negativo", "limite_credito >= 0"),),
     "deuda": (("ck_deuda_monto_original_positivo", "monto_original > 0"),
               ("ck_deuda_saldo_no_negativo", "saldo_actual >= 0")),

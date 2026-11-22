@@ -72,6 +72,8 @@ class EstadoCuenta(Base, Marcas):
     __table_args__ = (
         UniqueConstraint("tarjeta_id", "fecha_corte", name="uq_estado_tarjeta_corte"),
         UniqueConstraint("id", "tarjeta_id", name="uq_estado_id_tarjeta"),
+        # Idempotencia de POST /estados-cuenta/confirmar: la misma clave no guarda dos veces (NULL se repite)
+        UniqueConstraint("usuario_id", "clave_confirmacion", name="uq_estado_usuario_clave"),
         ForeignKeyConstraint(["tarjeta_id", "usuario_id"], ["cuenta.id", "cuenta.usuario_id"],
                              ondelete="CASCADE", name="fk_estado_tarjeta_usuario"),
         CheckConstraint("fecha_corte >= periodo_inicio", name="ck_estado_periodo"),
@@ -87,6 +89,7 @@ class EstadoCuenta(Base, Marcas):
     pago_minimo: Mapped[Optional[Decimal]] = mapped_column(dinero_cifrado("estado_cuenta", "pago_minimo"), nullable=True)
     pago_no_intereses: Mapped[Optional[Decimal]] = mapped_column(dinero_cifrado("estado_cuenta", "pago_no_intereses"), nullable=True)
     archivo_ref: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    clave_confirmacion: Mapped[Optional[str]] = mapped_column(CHAR(36), nullable=True)
     estatus: Mapped[str] = mapped_column(
         Enum("procesando", "extraido", "revisado", "error", name="estado_estatus"),
         nullable=False, default="procesando")

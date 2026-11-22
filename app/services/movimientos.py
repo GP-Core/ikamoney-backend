@@ -19,7 +19,8 @@ from app.schemas.movimiento import (ListaMesOut, MovimientoCrear, MovimientoEdit
 from app.services import categorias, fechas
 from app.services.comunes import confirmar
 
-_ID = re.compile(r"^(ingreso|gasto)-(\d+)$")
+_ID = re.compile(r"^(ingreso|gasto)-(\d{1,19})$")
+_MAX_ID = 2**63 - 1
 
 
 # ----------------------------------------------------------- reglas puras
@@ -47,14 +48,14 @@ def validar_movimiento(tipo, clase, frecuencia, fecha, fecha_fin, categoria_id) 
                      "Un gasto variable debe tener frecuencia 'unico'.", "frecuencia")
     if clase == "fijo" and frecuencia == "unico":
         raise _error(422, "FIJO_NO_PUEDE_SER_UNICO",
-                     "Un gasto fijo debe repetirse (semanal, quincenal o mensual).", "frecuencia")
+                     "Un gasto fijo debe repetirse (semanal, quincenal, mensual o anual).", "frecuencia")
 
 
 # --------------------------------------------------------------- acceso
 def obtener(db: Session, usuario: Usuario, id_texto: str):
     """Devuelve (tipo, registro). Id mal formado, inexistente o ajeno => 404 (T17 §3)."""
     m = _ID.match(id_texto)
-    if not m:
+    if not m or int(m.group(2)) > _MAX_ID:
         raise ApiError(404, "MOVIMIENTO_NO_ENCONTRADO", "El movimiento no existe.")
     tipo, n = m.group(1), int(m.group(2))
     modelo = Ingreso if tipo == "ingreso" else Gasto

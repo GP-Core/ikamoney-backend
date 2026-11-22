@@ -36,7 +36,8 @@ def ocurrencias_en_mes(frecuencia: str, inicio: date, fin: date | None,
     """Fechas en que cae un ingreso/gasto dentro de un mes (T17: 'incluye los recurrentes').
 
     Respeta fecha_inicio y fecha_fin. Quincenal = dos veces al mes (el día de `inicio`
-    ajustado a la 1.ª quincena, y 15 días después).
+    ajustado a la 1.ª quincena, y 15 días después). Anual = una vez al año, en el mes y el día de
+    `inicio` (un 29 de febrero cae en el 28 en los años que no son bisiestos).
     """
     ultimo = calendar.monthrange(anio, mes)[1]
     if frecuencia == "unico":
@@ -49,7 +50,9 @@ def ocurrencias_en_mes(frecuencia: str, inicio: date, fin: date | None,
     elif frecuencia == "semanal":
         candidatas = [date(anio, mes, d) for d in range(1, ultimo + 1)
                       if (date(anio, mes, d) - inicio).days % 7 == 0]
-    else:  # 'anual' no se acepta en la API (T17 solo lista 4 frecuencias)
+    elif frecuencia == "anual":
+        candidatas = [ajustar_dia(anio, mes, inicio.day)] if mes == inicio.month else []
+    else:
         return []
     return [c for c in candidatas
             if c.year == anio and c.month == mes

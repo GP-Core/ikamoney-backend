@@ -10,7 +10,7 @@ from app.core.errores import ApiError
 from app.models import EstadoCuenta, PlanMsi, Tarjeta, Usuario
 from app.schemas.tarjeta import (TarjetaCrear, TarjetaEditar, TarjetaEliminadaOut,
                                  TarjetaOut)
-from app.services import fechas
+from app.services import fechas, formulas
 from app.services.comunes import confirmar, obtener_del_usuario
 
 
@@ -32,8 +32,19 @@ def _pagos_de_estados(db: Session, ids: list[int], hoy: date) -> dict[int, date]
     return {tarjeta_id: fecha for tarjeta_id, fecha in filas}
 
 
-def a_out(t: Tarjeta, hoy: date, pagos: dict[int, date]) -> TarjetaOut:
-    """Arma la respuesta con los campos derivados (disponible, % usado, próximas fechas)."""
+def _pendientes_msi(db: Session, ids: list[int]) -> dict[int, Decimal]:
+    """Lo que falta pagar de los MSI activos de cada tarjeta (una sola consulta)."""
+    if not ids:
+        return {}
+    planes = db.scalars(select(PlanMsi).where(PlanMsi.tarjeta_id.in_(ids),
+                                              PlanMsi.estatus == "activo")).all()
+    return formulas.pendiente_msi_por_tarjeta(planes)
+
+
+def a_out(t: Tarjeta, hoy: date, pagos: dict[int, date],
+          pendiente_msi: Decimal = Decimal("0")) -> TarjetaOut:
+    """Arma la respuesta con los campos derivados (disponible, % usado, próximas fechas).
+    El crédito disponible resta el saldo y lo que falta pagar de los MSI, igual que el simulador."""
     if t.limite_credito > 0:
         pct = round(float(t.saldo_actual / t.limite_credito * 100), 2)
     else:
@@ -41,7 +52,8 @@ def a_out(t: Tarjeta, hoy: date, pagos: dict[int, date]) -> TarjetaOut:
     return TarjetaOut(
         id=t.id, nombre=t.nombre, banco=t.banco, ultimos_4=t.ultimos_4,
         limite_credito=t.limite_credito, saldo_actual=t.saldo_actual,
-        credito_disponible=max(t.limite_credito - t.saldo_actual, Decimal("0.00")),
+        credito_disponible=max(fechas.a_centavos(t.limite_credito - t.saldo_actual - pendiente_msi),
+                               Decimal("0.00")),
         porcentaje_limite_usado=pct, dia_corte=t.dia_corte, dia_pago=t.dia_pago,
         tasa_anual=t.tasa_anual, activa=t.activa,
         proxima_fecha_corte=fechas.proxima_fecha(t.dia_corte, hoy),
@@ -51,7 +63,8 @@ def a_out(t: Tarjeta, hoy: date, pagos: dict[int, date]) -> TarjetaOut:
 
 def _out(db: Session, t: Tarjeta) -> TarjetaOut:
     hoy = fechas.hoy_mx()
-    return a_out(t, hoy, _pagos_de_estados(db, [t.id], hoy))
+    return a_out(t, hoy, _pagos_de_estados(db, [t.id], hoy),
+                 _pendientes_msi(db, [t.id]).get(t.id, Decimal("0")))
 
 
 def listar(db: Session, usuario: Usuario, activa: Optional[bool] = None) -> list[TarjetaOut]:
@@ -60,8 +73,10 @@ def listar(db: Session, usuario: Usuario, activa: Optional[bool] = None) -> list
         consulta = consulta.where(Tarjeta.activa == activa)
     tarjetas = db.scalars(consulta).all()
     hoy = fechas.hoy_mx()
-    pagos = _pagos_de_estados(db, [t.id for t in tarjetas], hoy)
-    return [a_out(t, hoy, pagos) for t in tarjetas]
+    ids = [t.id for t in tarjetas]
+    pagos = _pagos_de_estados(db, ids, hoy)
+    pendientes = _pendientes_msi(db, ids)
+    return [a_out(t, hoy, pagos, pendientes.get(t.id, Decimal("0"))) for t in tarjetas]
 
 
 def crear(db: Session, usuario: Usuario, datos: TarjetaCrear) -> TarjetaOut:

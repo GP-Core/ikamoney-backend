@@ -21,4 +21,10 @@ def test_ocurrencias_en_mes():
     assert f("unico", date(2026, 3, 20), None, 2026, 4) == []
     assert f("mensual", date(2026, 3, 10), date(2026, 3, 31), 2026, 4) == []         # ya terminó
     assert f("mensual", date(2026, 3, 20), None, 2026, 2) == []                      # aún no empieza
-    assert f("anual", date(2026, 3, 20), None, 2026, 3) == []                        # no se acepta en la API
+    assert f("anual", date(2026, 3, 20), None, 2026, 3) == [date(2026, 3, 20)]       # su mes de inicio
+    assert f("anual", date(2026, 3, 20), None, 2027, 3) == [date(2027, 3, 20)]       # y cada año después
+    assert f("anual", date(2026, 3, 20), None, 2027, 4) == []                        # los demás meses no
+    assert f("anual", date(2026, 3, 20), None, 2025, 3) == []                        # antes de empezar
+    assert f("anual", date(2026, 3, 20), date(2027, 3, 1), 2027, 3) == []           # ya terminó
+    assert f("anual", date(2028, 2, 29), None, 2029, 2) == [date(2029, 2, 28)]       # 29 feb en año no bisiesto
+    assert f("anual", date(2028, 2, 29), None, 2032, 2) == [date(2032, 2, 29)]       # y en bisiesto, el 29

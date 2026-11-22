@@ -179,8 +179,8 @@ def test_restablecer_la_contrasena_quita_el_bloqueo_del_login(client, correo):
 
 # ------------------------------------------------------------------------- borrar cuenta
 def _sesion(client) -> dict:
-    token = _registrar(client).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    _registrar(client)
+    return {"Authorization": f"Bearer {client.cookies.get('ikamoney_sesion')}"}
 
 
 def _borrar(client, h, contrasena):

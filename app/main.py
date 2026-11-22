@@ -17,7 +17,14 @@ seguridad.verificar_secreto()   # H-01: sin JWT_SECRET propio y largo la API no 
 
 MultiPartParser.max_file_size = (settings.pdf_max_mb + 1) * 1024 * 1024
 
-app = FastAPI(title="IKAMONEY API")
+def _opciones_docs() -> dict:
+    """H-03: /docs, /redoc y /openapi.json listan todos los endpoints y esquemas. Solo en desarrollo."""
+    if settings.es_produccion:
+        return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    return {}
+
+
+app = FastAPI(title="IKAMONEY API", **_opciones_docs())
 registrar_manejadores(app)  # errores con formato {codigo, mensaje, campos} (T17)
 
 _RUTA_EXTRAER = "/api/v1/estados-cuenta/extraer"
@@ -62,6 +69,16 @@ async def verificar_origen(request: Request, call_next):
                 "codigo": "ORIGEN_NO_PERMITIDO",
                 "mensaje": "La petición no viene de un origen permitido.", "campos": []})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def sin_cache(request: Request, call_next):
+    """Las respuestas de /api llevan datos financieros y sesiones: ningún proxy ni navegador las guarda.
+    Va después de verificar_origen (más afuera) para que también cubra sus rechazos."""
+    respuesta = await call_next(request)
+    if request.url.path.startswith("/api"):
+        respuesta.headers.setdefault("Cache-Control", "no-store")
+    return respuesta
 
 
 app.add_middleware(

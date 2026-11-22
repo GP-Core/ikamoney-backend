@@ -3,7 +3,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import Db, UsuarioActual
+from app.api.deps import Db, IdRuta, UsuarioActual
 from app.schemas.base import EliminadoOut
 from app.schemas.deuda import DeudaCrear, DeudaEditar, DeudaOut
 from app.services import deudas as servicio
@@ -23,16 +23,16 @@ def crear(body: DeudaCrear, db: Db, usuario: UsuarioActual):
 
 
 @router.get("/{id}", response_model=DeudaOut, summary="Detalle de una deuda")
-def detalle(id: int, db: Db, usuario: UsuarioActual):
+def detalle(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.detalle(db, usuario, id)
 
 
 @router.put("/{id}", response_model=DeudaOut,
             summary="Edita una deuda (solo cambia los campos enviados)")
-def editar(id: int, body: DeudaEditar, db: Db, usuario: UsuarioActual):
+def editar(id: IdRuta, body: DeudaEditar, db: Db, usuario: UsuarioActual):
     return servicio.editar(db, usuario, id, body)
 
 
 @router.delete("/{id}", response_model=EliminadoOut, summary="Elimina una deuda")
-def eliminar(id: int, db: Db, usuario: UsuarioActual):
+def eliminar(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.eliminar(db, usuario, id)

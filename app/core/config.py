@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     ia_limite_s: float = 30       # tope de la llamada a la IA, con reintentos incluidos (IS-04)
     ia_reintentos_json: int = 3   # reintentos si la IA no responde un JSON válido
     pdf_max_mb: int = 10
+    ia_extracciones_gratis: int = 5   # lecturas con IA gratis por usuario, en total (H-04)
 
     model_config = SettingsConfigDict(env_file=ROOT_ENV, extra="ignore")
 

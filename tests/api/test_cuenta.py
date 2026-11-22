@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 
 from app.core.database import Base
 from app.core.seguridad import crear_token, hash_contrasena
-from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, Gasto, Ingreso, Movimiento, PlanMsi,
-                        ScoreHistorial, Tarjeta, Usuario)
+from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, ExtraccionIa, Gasto, Ingreso,
+                        Movimiento, PlanMsi, ResumenMensual, ScoreHistorial, Tarjeta, Usuario)
 from tests.conftest import DEUDA, TARJETA, TestSession
 
 URL = "/api/v1/cuenta"
@@ -74,6 +74,7 @@ def _llenar(client, uid: int, h: dict, cat_base: int) -> None:
                           origen="extraido", fecha=date(2026, 3, 1),
                           descripcion="Mensualidad laptop", monto=1000, tipo="mensualidad_msi",
                           categoria_id=propia["id"], plan_msi_id=plan["id"]))
+        db.add(ExtraccionIa(usuario_id=uid, estado="exitosa", reservada_en=datetime(2026, 3, 15, 12, 0)))
         db.add(ScoreHistorial(usuario_id=uid, calculado_en=datetime(2026, 3, 15, 12, 0),
                               puntaje=70, version_modelo="prueba", componentes={}))
         db.commit()
@@ -93,6 +94,8 @@ def _conteos(uid: int) -> dict[str, int]:
         "plan_msi": (PlanMsi, PlanMsi.usuario_id == uid),
         "deuda": (Deuda, Deuda.usuario_id == uid),
         "score_historial": (ScoreHistorial, ScoreHistorial.usuario_id == uid),
+        "extraccion_ia": (ExtraccionIa, ExtraccionIa.usuario_id == uid),
+        "resumen_mensual": (ResumenMensual, ResumenMensual.usuario_id == uid),   # lo escribe recalcular()
         "alerta": (Alerta, Alerta.usuario_id == uid),
         "alerta_configuracion": (AlertaConfiguracion, AlertaConfiguracion.usuario_id == uid),
     }
@@ -152,7 +155,9 @@ def test_elimina_todo_lo_del_usuario(client, cuenta, cat):
     assert r.status_code == 204 and r.content == b""
     assert _conteos(uid) == dict.fromkeys(antes, 0)
     # No quedó nada en la base, salvo la categoría base (no es del usuario).
-    assert _filas_por_tabla() == {**dict.fromkeys(antes, 0), "categoria": 1}
+    # sesion_corte y token_revocado (H-08) no tienen filas de negocio: también deben quedar en cero.
+    assert _filas_por_tabla() == {**dict.fromkeys(antes, 0), "categoria": 1,
+                                  "sesion_corte": 0, "token_revocado": 0}
 
 
 def test_el_token_deja_de_servir(client, cuenta):

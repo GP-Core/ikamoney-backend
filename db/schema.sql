@@ -31,7 +31,7 @@ CREATE TABLE `ingreso` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `usuario_id` BIGINT UNSIGNED NOT NULL,
   `descripcion` VARCHAR(120) NOT NULL,
-  `monto` DECIMAL(12,2) NOT NULL,
+  `monto` VARCHAR(96) NOT NULL,
   `frecuencia` ENUM('unico', 'semanal', 'quincenal', 'mensual', 'anual') NOT NULL,
   `fecha_inicio` DATE NOT NULL,
   `fecha_fin` DATE NULL,
@@ -41,7 +41,6 @@ CREATE TABLE `ingreso` (
   PRIMARY KEY (`id`),
   KEY `ix_ingreso_usuario_id` (`usuario_id`),
   CONSTRAINT `fk_ingreso_usuario_id_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuario` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `ck_ingreso_monto_positivo` CHECK (monto > 0),
   CONSTRAINT `ck_ingreso_fechas_validas` CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -51,7 +50,7 @@ CREATE TABLE `gasto` (
   `categoria_id` BIGINT UNSIGNED NOT NULL,
   `descripcion` VARCHAR(120) NOT NULL,
   `tipo` ENUM('fijo', 'variable') NOT NULL,
-  `monto` DECIMAL(12,2) NOT NULL,
+  `monto` VARCHAR(96) NOT NULL,
   `frecuencia` ENUM('unico', 'semanal', 'quincenal', 'mensual', 'anual') NOT NULL,
   `fecha_inicio` DATE NOT NULL,
   `fecha_fin` DATE NULL,
@@ -63,12 +62,11 @@ CREATE TABLE `gasto` (
   KEY `ix_gasto_categoria_id` (`categoria_id`),
   CONSTRAINT `fk_gasto_usuario_id_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_gasto_categoria_id_categoria` FOREIGN KEY (`categoria_id`) REFERENCES `categoria` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `ck_gasto_monto_positivo` CHECK (monto > 0),
   CONSTRAINT `ck_gasto_fechas_validas` CHECK (fecha_fin IS NULL OR fecha_fin >= fecha_inicio),
   CONSTRAINT `ck_gasto_tipo_frecuencia` CHECK ((tipo = 'variable' AND frecuencia = 'unico') OR (tipo = 'fijo' AND frecuencia <> 'unico'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- T53b: estas columnas guardan el monto CIFRADO (AES-256-GCM, 'v1:...'); ver docs/CIFRADO.md. Sin CHECK de monto: se validan en la API.
+-- T53b: estas columnas (y ingreso.monto y gasto.monto, arriba) guardan el monto CIFRADO (AES-256-GCM, 'v1:...'); ver docs/CIFRADO.md. Sin CHECK de monto: se validan en la API.
 -- Cuenta: dónde vive el dinero (crédito, débito, ahorro, efectivo…). Las de crédito tienen además
 -- una fila en `tarjeta` con el mismo id. Las tablas hijas llevan `usuario_id` amarrado por FK
 -- compuesta a (id, usuario_id): la base impide mezclar datos de usuarios distintos.
@@ -118,12 +116,14 @@ CREATE TABLE `estado_cuenta` (
   `pago_minimo` VARCHAR(96) NULL,
   `pago_no_intereses` VARCHAR(96) NULL,
   `archivo_ref` VARCHAR(255) NULL,
+  `clave_confirmacion` CHAR(36) NULL,
   `estatus` ENUM('procesando', 'extraido', 'revisado', 'error') NOT NULL DEFAULT 'procesando',
   `creado_en` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `actualizado_en` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_estado_cuenta_tarjeta_corte` (`tarjeta_id`, `fecha_corte`),
   UNIQUE KEY `uq_estado_cuenta_id_tarjeta` (`id`, `tarjeta_id`),
+  UNIQUE KEY `uq_estado_usuario_clave` (`usuario_id`, `clave_confirmacion`),
   KEY `ix_estado_cuenta_usuario_id` (`usuario_id`),
   KEY `ix_estado_cuenta_tarjeta_usuario` (`tarjeta_id`, `usuario_id`),
   CONSTRAINT `fk_estado_cuenta_tarjeta_id_tarjeta` FOREIGN KEY (`tarjeta_id`) REFERENCES `tarjeta` (`id`) ON DELETE CASCADE,
@@ -230,6 +230,18 @@ CREATE TABLE `score_historial` (
   KEY `ix_score_historial_usuario_calculado` (`usuario_id`, `calculado_en`),
   CONSTRAINT `fk_score_historial_usuario_id_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `ck_score_historial_puntaje_rango` CHECK (puntaje BETWEEN 0 AND 100)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `extraccion_ia` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `usuario_id` BIGINT UNSIGNED NOT NULL,
+  `estado` ENUM('en_curso','exitosa') NOT NULL DEFAULT 'en_curso',
+  `reservada_en` DATETIME NOT NULL,
+  `creado_en` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `actualizado_en` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_extraccion_ia_usuario` (`usuario_id`),
+  CONSTRAINT `fk_extraccion_ia_usuario_id_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuario` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE `resumen_mensual` (

@@ -155,7 +155,7 @@ CP-10 de T25 pide "Contado descartado; veredicto 12 MSI (score 70)", y el motor 
 | 2 | T25, Fórmula 4 | La regla del veredicto elige por score | Esa regla decide el **menor impacto**. El **veredicto** de cada escenario lo deciden RN-15 y RN-16 con la prioridad. |
 | 3 | T25, Fórmula 4 | No dice qué pasa si ninguno alcanza y la prioridad es alta | Se indica el de menos meses en negativo y mayor acumulado mínimo (RN-15). |
 | 4 | T25, Fórmula 4 | No dice el horizonte | 12 meses, o el plazo MSI más largo si es mayor, hasta 24. |
-| 5 | T29, `credito_disponible` | límite − saldo | Debería restar también lo que falta de los MSI de la tarjeta, como el simulador; si no, la pantalla de tarjetas y el simulador muestran disponibles distintos. |
+| 5 | T29, `credito_disponible` | límite − saldo | **Resuelto (22-nov-2026):** `credito_disponible` ya resta lo que falta de los MSI activos de la tarjeta, con la misma función que usa el simulador (`formulas.pendiente_msi_por_tarjeta`). |
 | 6 | T25, CP-10 | Score 70 (nivel Atención) | Nivel *En revisión* (nombres de T17). |
 
 ## 6. Archivos

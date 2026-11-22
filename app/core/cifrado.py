@@ -31,8 +31,11 @@ _CENTAVO = Decimal("0.01")
 _MAXIMO = Decimal("9999999999.99")   # DECIMAL(12,2): lo que ya aceptaba la base
 
 # (tabla, columna, admite NULL, valor por defecto del DDL original) — fuente única para modelos,
-# migración y pruebas. `ingreso.monto` y `gasto.monto` quedan fuera a propósito (docs/CIFRADO.md).
+# migración y pruebas. Ninguna consulta SQL filtra, ordena ni suma por estas columnas: los totales
+# se calculan en Python (docs/CIFRADO.md).
 COLUMNAS_CIFRADAS = (
+    ("ingreso", "monto", False, None),
+    ("gasto", "monto", False, None),
     ("tarjeta", "limite_credito", False, None),
     ("tarjeta", "saldo_actual", False, "0"),
     ("deuda", "monto_original", False, None),

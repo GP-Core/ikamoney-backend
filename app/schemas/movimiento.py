@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from app.schemas.base import Dinero, Edicion, Entrada
 
 
-Frecuencia = Literal["unico", "semanal", "quincenal", "mensual"]
+Frecuencia = Literal["unico", "semanal", "quincenal", "mensual", "anual"]
 
 
 TipoMov = Literal["ingreso", "gasto"]

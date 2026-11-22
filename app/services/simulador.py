@@ -103,9 +103,7 @@ def elegir_menor_impacto(candidatos: list[tuple[str, int, Decimal, int]]) -> Opt
 
 def _disponible(tarjeta, planes) -> Decimal:
     """Crédito libre de la tarjeta: límite − saldo − lo que falta de sus MSI (Fórmula 12)."""
-    pendiente = sum((formulas.pendiente_msi(p.monto_mensualidad, p.num_mensualidades,
-                                            p.mensualidades_pagadas)
-                     for p in planes if p.tarjeta_id == tarjeta.id), CERO)
+    pendiente = formulas.pendiente_msi_por_tarjeta(planes).get(tarjeta.id, CERO)
     return tarjeta.limite_credito - tarjeta.saldo_actual - pendiente
 
 

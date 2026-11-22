@@ -35,8 +35,9 @@ def _total_usuarios() -> int:
 def test_me_devuelve_solo_los_datos_publicos(client, h):
     r = client.get(f"{BASE}/me", headers=h)
     assert r.status_code == 200
-    assert set(r.json()) == {"id", "nombre", "correo", "moneda"}
+    assert set(r.json()) == {"id", "nombre", "correo", "moneda", "expira_en"}   # sin hash ni datos internos
     assert r.json()["correo"] == "uno@ejemplo.com"
+    assert 0 < r.json()["expira_en"] <= settings.jwt_horas * 3600
 
 
 def test_me_sin_token(client):
@@ -54,8 +55,7 @@ def test_registro_correcto(client):
     r = _registrar(client, correo="  Ana@Ejemplo.COM ")
     assert r.status_code == 201, r.text
     cuerpo = r.json()
-    assert set(cuerpo) == {"access_token", "token_type", "expira_en", "usuario"}
-    assert cuerpo["token_type"] == "bearer"
+    assert set(cuerpo) == {"expira_en", "usuario"}   # el token va en la cookie, no en el cuerpo
     assert cuerpo["expira_en"] == settings.jwt_horas * 3600
     assert cuerpo["usuario"]["correo"] == "ana@ejemplo.com"
     assert cuerpo["usuario"]["moneda"] == "MXN"
@@ -64,11 +64,10 @@ def test_registro_correcto(client):
     assert guardado.contrasena_hash.startswith("$argon2")
 
 
-def test_token_del_registro_sirve(client):
-    token = _registrar(client).json()["access_token"]
-    h = {"Authorization": f"Bearer {token}"}
-    assert client.get(f"{BASE}/me", headers=h).json()["nombre"] == "Ana Pérez"
-    assert client.get("/api/v1/tarjetas", headers=h).status_code == 200
+def test_la_cookie_del_registro_sirve(client):
+    _registrar(client)
+    assert client.get(f"{BASE}/me").json()["nombre"] == "Ana Pérez"
+    assert client.get("/api/v1/tarjetas").status_code == 200
 
 
 @pytest.mark.parametrize("correo", ["ana@ejemplo.com", "ANA@EJEMPLO.COM", " ana@ejemplo.com "])
@@ -117,8 +116,7 @@ def test_login_correcto(client):
     r = client.post(f"{BASE}/login", json={"correo": "ANA@ejemplo.com", "contrasena": "Clave1234"})
     assert r.status_code == 200, r.text
     assert r.json()["usuario"]["correo"] == "ana@ejemplo.com"
-    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
-    assert client.get(f"{BASE}/me", headers=h).status_code == 200
+    assert client.get(f"{BASE}/me").status_code == 200       # la cookie que fijó el login
 
 
 def test_login_fallido_es_igual_exista_o_no_el_correo(client):
@@ -142,9 +140,8 @@ def test_logout(client, h):
 
 
 def test_usuario_registrado_puede_borrar_su_cuenta(client):
-    token = _registrar(client).json()["access_token"]
-    h = {"Authorization": f"Bearer {token}"}
-    r = client.request("DELETE", "/api/v1/cuenta", json={"contrasena": "Clave1234"}, headers=h)
+    _registrar(client)
+    r = client.request("DELETE", "/api/v1/cuenta", json={"contrasena": "Clave1234"})
     assert r.status_code == 204
     assert _total_usuarios() == 0
 
@@ -211,9 +208,9 @@ def test_restablecer_token_vencido(client):
 
 
 def test_token_de_sesion_no_sirve_para_restablecer(client):
-    sesion = _registrar(client).json()
+    _registrar(client)
     r = client.post(f"{BASE}/restablecer-contrasena",
-                    json={"token": sesion["access_token"], "contrasena": "Nueva12345"})
+                    json={"token": client.cookies.get("ikamoney_sesion"), "contrasena": "Nueva12345"})
     assert r.status_code == 400
 
 
