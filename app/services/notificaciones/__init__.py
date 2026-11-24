@@ -1,7 +1,9 @@
-"""Envío de alertas fuera de la app (T50): correo primero, push después.
+"""Envío de alertas fuera de la app (T50): correo y push de la PWA.
 
 Reglas:
-  * Solo se envía lo que el usuario dejó activo en su configuración (canal_correo).
+  * Solo se envía lo que el usuario dejó activo en su configuración (canal_correo, canal_push).
+  * Una alerta se marca como avisada si salió por al menos un canal; un canal que falla no impide el otro.
+  * El push lleva siempre el mismo texto fijo, sin títulos ni montos: se lee en la pantalla bloqueada.
   * Una alerta se avisa una sola vez (`notificada_en`); lo que falla se reintenta en la revisión diaria
     mientras no pasen `ventana_aviso_horas` desde que se disparó.
   * Un fallo del proveedor nunca rompe la escritura del usuario ni la revisión de los demás.
@@ -20,10 +22,11 @@ from app.core.config import settings
 from app.models import Alerta, Usuario
 from app.services.alertas_reglas import reglas_vigentes
 from app.services.notificaciones import plantillas
-from app.services.notificaciones.base import ClienteCorreo, ErrorEnvio
+from app.services.notificaciones.base import (ClienteCorreo, ClientePush, ErrorEnvio, ErrorPush,
+                                               SuscripcionVencida)
 
-__all__ = ["ClienteCorreo", "ErrorEnvio", "cliente_correo", "enviar_pendientes",
-           "enviar_recuperacion", "enviar_cambio_contrasena"]
+__all__ = ["ClienteCorreo", "ClientePush", "ErrorEnvio", "ErrorPush", "SuscripcionVencida", "cliente_correo",
+           "cliente_push", "enviar_pendientes", "enviar_recuperacion", "enviar_cambio_contrasena"]
 log = logging.getLogger(__name__)
 
 
@@ -38,6 +41,52 @@ def cliente_correo() -> Optional[ClienteCorreo]:
                         timeout_s=settings.correo_timeout_s)
 
 
+@lru_cache
+def cliente_push() -> Optional[ClientePush]:
+    """Cliente compartido, o None si faltan las llaves VAPID (entonces no se envía push)."""
+    if not settings.vapid_privada or not settings.vapid_contacto:
+        return None
+    from app.services.notificaciones.webpush import WebPushCliente
+    return WebPushCliente(llave_privada=settings.vapid_privada, contacto=settings.vapid_contacto,
+                          timeout_s=settings.push_timeout_s)
+
+
+def _carga_push(cuantas: int) -> dict:
+    """Texto fijo (IC-07): ni el nombre de la tarjeta ni cifras en la pantalla bloqueada."""
+    texto = "Tienes un aviso nuevo en IkaMoney." if cuantas == 1 else f"Tienes {cuantas} avisos nuevos en IkaMoney."
+    return {"titulo": "IkaMoney", "cuerpo": texto, "url": "/alertas"}
+
+
+def _enviar_correo(usuario: Usuario, lista: list[Alerta], cliente: ClienteCorreo) -> bool:
+    try:
+        enlace = f"{settings.frontend_url.rstrip('/')}/alertas"
+        asunto, texto, html = plantillas.armar(usuario.nombre, lista, enlace)
+        cliente.enviar(usuario.correo, asunto, texto, html)
+        return True
+    except ErrorEnvio as error:
+        log.warning("No se pudo enviar el correo de alertas del usuario %s: %s", usuario.id, error)
+    except Exception:   # noqa: BLE001
+        log.exception("Falló el envío de alertas del usuario %s", usuario.id)
+    return False
+
+
+def _enviar_push(db: Session, usuario: Usuario, cuantas: int, cliente: ClientePush) -> bool:
+    """Manda el aviso a cada dispositivo del usuario. Borra las suscripciones que el servicio da por vencidas."""
+    from app.services import push_suscripciones
+    salio = False
+    for sub in push_suscripciones.del_usuario(db, usuario):
+        try:
+            cliente.enviar(sub.endpoint, sub.p256dh, sub.auth, _carga_push(cuantas))
+            salio = True
+        except SuscripcionVencida:
+            db.delete(sub)
+        except ErrorPush as error:
+            log.warning("No se pudo enviar el push del usuario %s: %s", usuario.id, error)
+        except Exception:   # noqa: BLE001
+            log.exception("Falló el push del usuario %s", usuario.id)
+    return salio
+
+
 def pendientes(db: Session, usuario: Usuario) -> list[Alerta]:
     from app.services import alertas
     desde = alertas.ahora() - timedelta(hours=reglas_vigentes().ventana_aviso_horas)
@@ -48,30 +97,34 @@ def pendientes(db: Session, usuario: Usuario) -> list[Alerta]:
 
 
 def enviar_pendientes(db: Session, usuario: Usuario) -> int:
-    """Manda por correo las alertas activas sin avisar. Devuelve cuántas alertas se avisaron.
+    """Avisa por correo y por push las alertas activas sin avisar. Devuelve cuántas alertas se avisaron.
 
     Hace commit al marcarlas. No lanza: cualquier falla se registra (sin contenido) y se reintenta
     en la siguiente revisión diaria.
     """
     try:
         from app.services import alertas
-        if not alertas.config_efectiva(db, usuario).canal_correo:
+        config = alertas.config_efectiva(db, usuario)
+        correo = cliente_correo() if config.canal_correo else None
+        push = cliente_push() if config.canal_push else None
+        if correo is None and push is None:
             return 0
-        cliente = cliente_correo()
-        lista = pendientes(db, usuario) if cliente is not None else []
+        lista = pendientes(db, usuario)
         if not lista:
             return 0
-        enlace = f"{settings.frontend_url.rstrip('/')}/alertas"
-        asunto, texto, html = plantillas.armar(usuario.nombre, lista, enlace)
-        cliente.enviar(usuario.correo, asunto, texto, html)
+        salio = False
+        if correo is not None:
+            salio = _enviar_correo(usuario, lista, correo) or salio
+        if push is not None:
+            salio = _enviar_push(db, usuario, len(lista), push) or salio
+        if not salio:
+            db.commit()   # solo las suscripciones vencidas que se hayan borrado
+            return 0
         momento = alertas.ahora()
         for a in lista:
             a.notificada_en = momento
         db.commit()
         return len(lista)
-    except ErrorEnvio as error:
-        db.rollback()
-        log.warning("No se pudo enviar el correo de alertas del usuario %s: %s", usuario.id, error)
     except Exception:   # noqa: BLE001 — avisar es secundario: no debe romper lo que lo disparó
         db.rollback()
         log.exception("Falló el envío de alertas del usuario %s", usuario.id)

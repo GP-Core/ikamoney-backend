@@ -2,7 +2,7 @@
 
 Una fila por usuario y mes. El mes en curso se mantiene al día en cada escritura (`recalcular`) y en la
 revisión diaria; al cambiar de mes la fila anterior ya no se toca, así que el historial no se recalcula
-hacia atrás. Los montos van en DECIMAL, sin cifrar (como `ingreso` y `gasto`).
+hacia atrás. Los montos van en DECIMAL, sin cifrar (a diferencia de `ingreso` y `gasto`, que se cifran desde el 22-nov-2026; ver docs/CIFRADO.md).
 
 El CHECK de `schema.sql` (periodo = primer día del mes) no está aquí: el servicio siempre guarda el día 1.
 """

@@ -36,6 +36,8 @@ class Settings(BaseSettings):
 
     # --- Cifrado de campos sensibles (T53b): 32 bytes en base64. Sin ella la API no arranca ---
     cifrado_llave: str = ""
+    # Solo durante la rotación (python -m app.rotar_llave): la llave con la que está cifrada la base hoy
+    cifrado_llave_anterior: str = ""
 
     # --- Tareas internas (T47/T50): llave que manda el cron en X-Llave-Interna. Vacía = ruta cerrada ---
     cron_secret: str = ""
@@ -46,6 +48,13 @@ class Settings(BaseSettings):
     correo_remitente_nombre: str = "IKAMONEY"
     correo_url: str = "https://api.brevo.com/v3/smtp/email"
     correo_timeout_s: float = 5
+
+    # --- Push de la PWA (T50, RF-69): llaves VAPID (python -m app.generar_vapid). Sin privada o sin contacto no se envía push.
+    # La pública va también en el frontend (VITE_VAPID_PUBLIC_KEY). El contacto es 'mailto:correo' o una URL https.
+    vapid_publica: str = ""
+    vapid_privada: str = ""
+    vapid_contacto: str = ""
+    push_timeout_s: float = 5
 
     # --- Reglas de negocio ---
     zona_horaria: str = "America/Mexico_City"

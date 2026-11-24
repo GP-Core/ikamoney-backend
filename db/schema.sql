@@ -287,7 +287,7 @@ CREATE TABLE `alerta` (
 CREATE TABLE `alerta_configuracion` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `usuario_id` BIGINT UNSIGNED NOT NULL,
-  `umbral_utilizacion` SMALLINT NOT NULL DEFAULT 70,
+  `umbral_utilizacion` SMALLINT NOT NULL DEFAULT 50,
   `dias_anticipacion` TINYINT UNSIGNED NOT NULL DEFAULT 3,
   `canal_correo` TINYINT(1) NOT NULL DEFAULT 1,
   `canal_push` TINYINT(1) NOT NULL DEFAULT 0,
@@ -298,6 +298,20 @@ CREATE TABLE `alerta_configuracion` (
   CONSTRAINT `fk_alerta_configuracion_usuario_id_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuario` (`id`) ON DELETE CASCADE,
   CONSTRAINT `ck_alerta_configuracion_umbral` CHECK (umbral_utilizacion BETWEEN 10 AND 100),
   CONSTRAINT `ck_alerta_configuracion_dias` CHECK (dias_anticipacion BETWEEN 1 AND 15)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `push_suscripcion` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `usuario_id` BIGINT UNSIGNED NOT NULL,
+  `endpoint` VARCHAR(500) NOT NULL,
+  `p256dh` VARCHAR(200) NOT NULL,
+  `auth` VARCHAR(100) NOT NULL,
+  `creado_en` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `actualizado_en` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_push_suscripcion_endpoint` (`endpoint`),
+  KEY `ix_push_suscripcion_usuario` (`usuario_id`),
+  CONSTRAINT `fk_push_suscripcion_usuario_id_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuario` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE `token_revocado` (

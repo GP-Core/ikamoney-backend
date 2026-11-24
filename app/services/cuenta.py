@@ -13,7 +13,7 @@ from app.core import limites
 from app.core.errores import ApiError, campo_error
 from app.core.seguridad import verificar_contrasena
 from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, ExtraccionIa, Gasto, Ingreso,
-                        Movimiento, PlanMsi, ResumenMensual, ScoreHistorial, SesionCorte, Tarjeta, TokenRevocado, Usuario)
+                        Movimiento, PlanMsi, PushSuscripcion, ResumenMensual, ScoreHistorial, SesionCorte, Tarjeta, TokenRevocado, Usuario)
 from app.schemas.cuenta import CuentaEliminar
 
 
@@ -45,6 +45,7 @@ def eliminar(db: Session, usuario: Usuario, datos: CuentaEliminar) -> None:
         delete(ResumenMensual).where(ResumenMensual.usuario_id == uid),
         delete(Alerta).where(Alerta.usuario_id == uid),
         delete(AlertaConfiguracion).where(AlertaConfiguracion.usuario_id == uid),
+        delete(PushSuscripcion).where(PushSuscripcion.usuario_id == uid),   # RNF-22
         delete(TokenRevocado).where(TokenRevocado.usuario_id == uid),
         delete(SesionCorte).where(SesionCorte.usuario_id == uid),
         delete(Categoria).where(Categoria.usuario_id == uid),   # las base (usuario_id NULL) se quedan

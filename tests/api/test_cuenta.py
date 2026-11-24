@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from app.core.database import Base
 from app.core.seguridad import crear_token, hash_contrasena
 from app.models import (Alerta, AlertaConfiguracion, Categoria, Cuenta, Deuda, EstadoCuenta, ExtraccionIa, Gasto, Ingreso,
-                        Movimiento, PlanMsi, ResumenMensual, ScoreHistorial, Tarjeta, Usuario)
+                        Movimiento, PlanMsi, PushSuscripcion, ResumenMensual, ScoreHistorial, Tarjeta, Usuario)
 from tests.conftest import DEUDA, TARJETA, TestSession
 
 URL = "/api/v1/cuenta"
@@ -63,6 +63,10 @@ def _llenar(client, uid: int, h: dict, cat_base: int) -> None:
     # Umbral bajo: la tarjeta (25 % usado) genera una alerta y deja guardada la configuración.
     r = client.put("/api/v1/alertas/configuracion", json={"umbral_utilizacion": 10}, headers=h)
     assert r.status_code == 200, r.text
+    r = client.post("/api/v1/notificaciones/suscripcion", headers=h, json={
+        "endpoint": "https://fcm.googleapis.com/fcm/send/abc123def456ghi789",
+        "keys": {"p256dh": "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u", "auth": "tBHItJI5svbpez7KI4CCXg"}})
+    assert r.status_code == 204, r.text
     # Estado de cuenta, movimiento e historial de score no tienen endpoint de alta.
     with TestSession() as db:
         estado = EstadoCuenta(usuario_id=uid, tarjeta_id=tarjeta["id"], periodo_inicio=date(2026, 2, 11),
@@ -98,6 +102,7 @@ def _conteos(uid: int) -> dict[str, int]:
         "resumen_mensual": (ResumenMensual, ResumenMensual.usuario_id == uid),   # lo escribe recalcular()
         "alerta": (Alerta, Alerta.usuario_id == uid),
         "alerta_configuracion": (AlertaConfiguracion, AlertaConfiguracion.usuario_id == uid),
+        "push_suscripcion": (PushSuscripcion, PushSuscripcion.usuario_id == uid),
     }
     with TestSession() as db:
         return {nombre: db.scalar(select(func.count()).select_from(modelo).where(filtro))

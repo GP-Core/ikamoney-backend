@@ -196,6 +196,32 @@ Más ejemplos con cada endpoint: [`docs/IMPLEMENTACION.md`](docs/IMPLEMENTACION.
 
 ---
 
+## Cuenta demo
+
+Un usuario con datos en todas las pantallas (tarjetas, MSI, deudas, cuentas, movimientos, estados de cuenta, score con historial y alertas), para pruebas y demostraciones. Corre **dentro del contenedor** y usa los mismos servicios que la API, así que no necesita que la API esté arriba ni que exista `/openapi.json`:
+
+```powershell
+docker compose exec api python -m app.seed_demo               # crea el demo (si ya existe, no toca nada)
+docker compose exec api python -m app.seed_demo --reiniciar   # borra SOLO al demo y lo recrea con fechas frescas
+docker compose exec api python -m app.seed_demo --token       # imprime un JWT de 24 h para curl o Swagger
+```
+
+- **Desarrollo:** entra desde el login con `demo@ikamoney.dev` / `Demo12345` (con `VITE_AUTH_MOCK=false`).
+- **Producción (`ENTORNO=produccion`):** no hay contraseña por defecto. Define `DEMO_CONTRASENA` (mínimo 12 caracteres, con letra y número, distinta de la de desarrollo) y confirma con `--confirmo-produccion`:
+
+  ```powershell
+  docker compose -f docker-compose-prod.yml exec -e DEMO_CONTRASENA="<tu contraseña>" api python -m app.seed_demo --confirmo-produccion
+  ```
+
+  `DEMO_CORREO` cambia el correo. Una contraseña pública en un demo de producción es una puerta abierta a tu API: no uses `Demo12345` ahí.
+- Todas las fechas salen de hoy: córrelo con `--reiniciar` cuando quieras refrescarlo (los MSI y los meses se mueven con el calendario).
+- Qué trae: 3 ingresos, 6 gastos fijos y ~19 variables, 4 deudas (una liquidada), 3 tarjetas con 5 planes MSI (uno liquidado), 4 cuentas (débito, ahorro, efectivo y monedero) con ~50 movimientos, 2 estados de cuenta de la tarjeta principal, 5 meses de historial de score y resumen, y dos alertas activas (AL-02 y AL-03). El score es "Saludable" (~84; el máximo es 92 porque `comportamiento_pago` aún es fijo).
+- No envía correos ni push: su configuración de alertas queda con los dos canales apagados.
+- Solo toca al usuario con ese correo: `--reiniciar` nunca borra a otros. El historial de meses anteriores se fecha hacia atrás a propósito (los servicios solo escriben el mes en curso); sus desgloses son una aproximación para la gráfica.
+- `seed_demo.py` (en la raíz del backend) sigue funcionando como atajo y llama a este mismo módulo.
+
+---
+
 ## Comandos del día a día
 
 ```sh

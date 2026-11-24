@@ -128,7 +128,8 @@ el usuario y siempre le recuerda que puede capturar los datos a mano.
 3. Solo el texto limpio llega a Gemini. La llave (`AI_API_KEY`) vive únicamente en el servidor.
 4. Nunca se piden credenciales bancarias.
 5. Para datos de usuarios reales se necesita la capa de pago de Gemini: la gratuita usa la
-   información para mejorar los productos de Google (hallazgo de T08).
+   información para mejorar los productos de Google (hallazgo de T08). Qué retiene Google en cada capa,
+   en la sección 7 (RNF-23).
 
 ---
 
@@ -199,8 +200,26 @@ Límites conocidos:
   después si pesa más de 10 MB, pero Starlette pudo haberla pasado a un temporal. Los clientes del producto
   (el navegador) siempre mandan `Content-Length`.
 - En memoria, Python no garantiza sobrescribir los bytes al liberarlos; se descartan, no se "destruyen".
-- RNF-23 (que Gemini no conserve el PDF): lo que se envía es el **texto ya anonimizado**, nunca el PDF. Falta
-  confirmar qué retiene Google según el plan contratado de la API. Pendiente de quien administre la llave.
+- RNF-23 (que Gemini no conserve el PDF ni lo use para otros fines): ver abajo.
+
+### RNF-23: qué retiene Google según el plan de Gemini (leído el 22-nov-2026)
+
+Fuente: condiciones de la API de Gemini, https://aistudio.google.com/docs/terms (vigentes desde el
+23-mar-2026; la URL antigua `ai.google.dev/gemini-api/terms` redirige ahí) y la guía de facturación
+https://aistudio.google.com/docs/billing. Es una lectura del equipo, no asesoría legal.
+
+| | Capa gratuita (*Unpaid*) | Capa de pago (*Paid*, con facturación activa) |
+|---|---|---|
+| ¿Google usa lo que se envía y lo que responde para mejorar sus productos? | **Sí.** Y personas pueden leerlo y anotarlo (antes lo desvinculan de la cuenta, la llave y el proyecto). Las condiciones piden no enviar información sensible, confidencial o personal | **No.** Google actúa como procesador según su *Data Processing Addendum* |
+| ¿Cuánto lo guarda? | No aplica a RNF-23: no es una capa admisible | "Por un periodo limitado", solo para detectar y evitar violaciones de la política de uso prohibido y para obligaciones legales. **No publica un número de días.** Puede quedar en caché de forma transitoria en cualquier país donde opere. Excepción: *Grounding with Google Search* guarda 30 días (no lo usamos) |
+
+**Conclusión.** RNF-23 solo se puede sostener con la **capa de pago**: ahí Google no usa los datos para mejorar productos. Lo que no se puede prometer es "Google no guarda nada": queda un registro temporal de duración no publicada. El aviso de privacidad (`src/content/legal.ts` del frontend, T55) debe decir "no se usa para otros fines" y no "no se conserva". Además, lo que se envía es el **texto ya anonimizado** (sin tarjeta, CLABE, RFC, CURP ni nombre), nunca el PDF.
+
+**Requisito para producción (de quien administre la llave):**
+
+1. `AI_API_KEY` debe ser de un proyecto de Google Cloud **con una cuenta de facturación activa** (en AI Studio, *API keys*, el proyecto debe aparecer como *Paid*; si no, *Set up billing*; la guía pide prepagar mínimo 5 USD). Una llave de un proyecto gratuito incumple RNF-23.
+2. Verificarlo antes de abrir la app a usuarios reales y cada vez que se cambie la llave.
+3. Si algún día se atiende a usuarios del EEE, Suiza o el Reino Unido, las condiciones exigen la capa de pago para ellos.
 
 ## 8. Cupo de lecturas gratis (H-04)
 

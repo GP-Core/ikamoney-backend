@@ -18,10 +18,11 @@ Content-Type: application/json
 | `401` | `NO_AUTENTICADO` / `TOKEN_INVALIDO` | Falta el token o ya no es válido |
 | `403` | `CONTRASENA_INCORRECTA` | La contraseña no coincide. **No se borra nada** |
 | `422` | `DATOS_INVALIDOS` | Falta `contrasena`, va vacía o se mandó un campo que no existe |
+| `429` | `DEMASIADOS_INTENTOS` | 5 contraseñas incorrectas en 15 minutos (por usuario). Trae `Retry-After`; mientras dure, ni la contraseña correcta borra nada |
 
 - La contraseña incorrecta responde **403 y no 401**: para el frontend un 401 significa "la sesión ya no sirve" y cerraría la sesión.
 - La contraseña se compara tal cual, sin recortar espacios (`CuentaEliminar` desactiva el recorte de `Entrada`).
-- No hay límite de intentos todavía; queda para el módulo `/auth` (T51).
+- Límite de intentos (H-02, corregido el 22-nov-2026): `limites.CUENTA_ELIMINAR`, 5 fallos por usuario en 15 minutos; se revisa **antes** de verificar la contraseña y un borrado correcto reinicia el contador. Detalle en `AUTH.md`; pruebas en `tests/api/test_auth_limites.py`.
 
 ## Contraseñas
 
@@ -44,15 +45,19 @@ docker compose exec api python -c "from sqlalchemy import select; from app.core.
 |---|---|---|
 | 1 | `gasto` | `gasto.categoria_id` es `RESTRICT`: va antes que `categoria` (ver nota) |
 | 2 | `ingreso` | |
-| 3 | `movimiento` | Cuelga de `estado_cuenta` |
+| 3 | `movimiento` | Cuelga de `cuenta`, con `estado_cuenta_id` opcional |
 | 4 | `plan_msi` | Cuelga de `tarjeta` |
 | 5 | `estado_cuenta` | Cuelga de `tarjeta` |
-| 6 | `tarjeta` | |
-| 7 | `deuda` | |
-| 8 | `score_historial` | |
-| 9 | `alerta` y `alerta_configuracion` | Alertas (T47) |
-| 10 | `categoria` | Solo las propias; las 9 base (`usuario_id NULL`) se conservan |
-| 11 | `usuario` | Su `ON DELETE CASCADE` arrastra las tablas sin modelo, como `resumen_mensual` |
+| 6 | `tarjeta` | Hereda de `cuenta`: se borra por id |
+| 7 | `cuenta` | Todas las del usuario (crédito, débito, ahorro, efectivo…) |
+| 8 | `deuda` | |
+| 9 | `score_historial` | |
+| 10 | `extraccion_ia` | Cupo de lecturas con IA |
+| 11 | `resumen_mensual` | |
+| 12 | `alerta` y `alerta_configuracion` | Alertas (T47) |
+| 13 | `token_revocado` y `sesion_corte` | Control de sesiones (T51) |
+| 14 | `categoria` | Solo las propias; las 9 base (`usuario_id NULL`) se conservan |
+| 15 | `usuario` | Su `ON DELETE CASCADE` arrastra cualquier tabla del usuario que falte |
 
 No se usa `confirmar()`: su `recalcular()` guardaría un score nuevo del usuario que se está borrando.
 
@@ -153,8 +158,20 @@ Con T60 (copias sin conexión) se repitió el 13-nov-2026 con la base real `ikam
 
 Pendiente por dependencias de otras tareas:
 
-- **Pantalla contra el backend real:** el frontend ya llama a `DELETE /api/v1/cuenta`, pero no se puede iniciar sesión en modo real hasta que exista `/auth` en el backend (T51). El endpoint sí se probó de verdad (sección anterior).
+- **Pantalla contra el backend real:** `/auth` (T51) ya existe; la prueba de la pantalla completa contra la API real está en `Nuevos Cambios/2026-11-ranking-plan-legal-cuenta-t44-t46-t55-t56.md`.
 - **Suscripción push real:** la app todavía no crea suscripciones. Cuando existan, repetir la prueba; el código no cambia.
+
+## Qué ve quien intenta entrar después de borrar
+
+Decisión de seguridad (REQ-CU-04): el login **no distingue** entre "la cuenta no existe" y "contraseña incorrecta". Responde igual (`401 CREDENCIALES_INVALIDAS`, "Correo o contraseña incorrectos"), porque decir "no existe" permitiría saber qué correos están registrados justo donde se adivinan contraseñas.
+
+El criterio original de US 11.3 ("la app dice que la cuenta no existe") se ajustó así:
+
+- Al borrar, la app lleva al login con el aviso "Tu cuenta y todos tus datos se eliminaron. Ese correo ya no tiene cuenta en IKAMONEY; si quieres volver, crea una nueva."
+- Después, el login muestra el mensaje genérico, que ahora incluye "Si aún no tienes cuenta, o la eliminaste, puedes crear una." Es el mismo texto para cualquier correo.
+- El correo queda libre: se puede registrar de nuevo.
+
+Limitación conocida: el registro responde 409 cuando el correo ya existe (`AUTH.md`), así que la existencia de un correo se puede averiguar por ahí; lo frena el límite de 20 registros por IP y hora.
 
 ## Para el aviso de privacidad (T55)
 

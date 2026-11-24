@@ -1,8 +1,8 @@
 {
-  "version_reglas": "1.0",
-  "_nota": "Reglas AL-01 a AL-04 inferidas de RF-64/RF-65, CE-10 y el semáforo de 09-investigacion-financiera.md. Confirmar contra T15. Los textos no llevan montos ni saldos (IC-07).",
+  "version_reglas": "1.1",
+  "_nota": "Reglas AL-01 a AL-04 contrastadas con T15 (RF-64, RF-65, D-01, D-07), CE-10 y el semáforo de T24. T15 no define los códigos AL-: se conservan los del equipo. Umbral por defecto de 50 % (rojo de T24 y referencia del Buró de Crédito). Los textos no llevan montos ni saldos (IC-07).",
   "defecto": {
-    "umbral_utilizacion": 70,
+    "umbral_utilizacion": 50,
     "dias_anticipacion": 3,
     "canal_correo": true,
     "canal_push": false

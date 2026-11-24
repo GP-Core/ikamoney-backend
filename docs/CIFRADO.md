@@ -41,7 +41,30 @@ Va en `CIFRADO_LLAVE` del `.env` del servidor (el `.env.example` ya la lista). R
 
 - **Guárdala aparte del respaldo de la base** (gestor de contraseñas, bóveda). Un respaldo sin la llave no sirve para nada, y una llave perdida significa **datos perdidos para siempre**: no hay forma de recuperarlos.
 - Una llave distinta para producción y para desarrollo. No se sube al repositorio.
-- Cambiar la llave de una base ya cifrada **rompe la lectura**: hay que descifrar con la vieja y volver a cifrar con la nueva (hoy no hay un comando para rotar; es la misma migración con las dos llaves, y queda como pendiente).
+- Cambiar la llave de una base ya cifrada **rompe la lectura**: no se cambia a mano en el `.env`, se **rota** con `python -m app.rotar_llave` (ver "Rotar la llave").
+
+## Rotar la llave
+
+Cuando la llave se filtró, la persona que la conocía ya no está en el equipo, o toca el cambio periódico. `app/rotar_llave.py` descifra cada valor con la llave anterior y lo vuelve a cifrar con la nueva. Es solo DML (sin `ALTER`), así que corre en **una transacción**: o rota todo o no cambia nada.
+
+```sh
+docker compose exec api python -m app.rotar_llave --simular                # cuenta lo que rotaría; no escribe
+docker compose exec api python -m app.rotar_llave --confirmo-respaldo      # rota
+```
+
+Procedimiento:
+
+1. **Genera la llave nueva** (misma orden de arriba) y guárdala aparte, junto con la anterior.
+2. **Respaldo** de la base (`mysqldump`, como en la migración) guardado fuera del servidor.
+3. **Detén la API:** `docker compose stop api`. Si siguiera escribiendo, lo que guarde con la llave vieja quedaría sin rotar.
+4. En el `.env` del servidor: `CIFRADO_LLAVE_ANTERIOR=<la llave de hoy>` y `CIFRADO_LLAVE=<la nueva>`.
+5. `--simular` y luego `--confirmo-respaldo`. Cubre **todas** las columnas de la tabla de arriba, también `cuenta.saldo_disponible`.
+6. **Quita `CIFRADO_LLAVE_ANTERIOR` del `.env`** y levanta la API: `docker compose up -d api`. Entra a la app y revisa que el balance y el score den lo de antes.
+7. Conserva la llave anterior junto con el respaldo previo hasta confirmar que todo funciona; después se destruye. Los respaldos hechos **antes** de rotar solo se pueden leer con la llave anterior: guarda cada respaldo con la llave que le corresponde.
+
+Qué verifica: antes de rotar toma una foto (filas, no nulos y suma de cada columna) y después vuelve a leer todo **solo con la llave nueva**; si una suma cambia, o un valor no descifra ni con la anterior ni con la nueva, no confirma nada. Se puede repetir: lo que ya está con la llave nueva se salta, así que una ejecución interrumpida se retoma sin riesgo. Un valor en claro (de una migración a medias) se cifra con la nueva.
+
+Pruebas: `tests/api/test_rotar_llave.py` (SQLite). Como en la migración, **no se probó contra un MySQL real**: antes de usarlo en la base real, pruébalo en una copia.
 
 ## Lo que cambia para quien programa
 
@@ -94,7 +117,6 @@ Las pruebas de `pytest` (SQLite) cubren la parte de datos de la migración, la i
 
 ## Pendiente
 
-- Rotación de llave (comando que descifre con la vieja y cifre con la nueva).
 - Cifrado en reposo del volumen y de los respaldos de MySQL, que es otra capa: este cifrado protege los campos, no los nombres ni las fechas.
 
 ## `resumen_mensual` no se cifra (T33)

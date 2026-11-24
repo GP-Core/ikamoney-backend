@@ -1,0 +1,39 @@
+name: Revisión diaria de alertas
+
+# Llama a POST /api/internos/revision-diaria (T47/T50) todos los días a las 08:00 de Ciudad de México.
+# GitHub solo ejecuta los workflows programados que están en la rama por defecto (main).
+# Secretos del repositorio (Settings > Secrets and variables > Actions):
+#   API_URL      https://ikamoney-fabian.mexicocentral.cloudapp.azure.com   (sin barra final)
+#   CRON_SECRET  el mismo valor que CRON_SECRET en el .env del servidor
+on:
+  schedule:
+    - cron: "0 14 * * *"   # 14:00 UTC = 08:00 en Ciudad de México (sin horario de verano)
+  workflow_dispatch: {}     # para dispararlo a mano desde la pestaña Actions
+
+permissions: {}
+
+concurrency:
+  group: revision-diaria
+  cancel-in-progress: false
+
+jobs:
+  revision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Llamar a la revisión diaria
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$API_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Faltan los secretos API_URL y CRON_SECRET" >&2
+            exit 1
+          fi
+          # --retry cubre un arranque en frío o un corte breve; -f falla ante un 4xx o 5xx
+          respuesta=$(curl -fsS --retry 3 --retry-delay 20 --max-time 120 -X POST \
+            -H "X-Llave-Interna: $CRON_SECRET" \
+            "$API_URL/api/internos/revision-diaria")
+          echo "$respuesta"
+          # el cuerpo solo trae conteos: nunca datos de usuarios
+          echo "$respuesta" | grep -q '"errores":0' || { echo "La revisión reportó errores" >&2; exit 1; }

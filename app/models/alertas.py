@@ -1,4 +1,4 @@
-"""Alertas del usuario (T47) y su configuración (T49).
+"""Alertas del usuario (T47), su configuración (T49) y las suscripciones push (T50).
 
 `clave_activa` vale 'REGLA|referencia' mientras la alerta está activa y NULL al resolverse. Con el
 UNIQUE (usuario_id, clave_activa) la base impide dos alertas activas iguales aunque dos peticiones
@@ -43,8 +43,27 @@ class AlertaConfiguracion(Base, Marcas):
     __tablename__ = "alerta_configuracion"
     id: Mapped[int] = mapped_column(Id, primary_key=True, autoincrement=True)
     usuario_id: Mapped[int] = fk("usuario.id")
-    umbral_utilizacion: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=70)
+    umbral_utilizacion: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=50)
     dias_anticipacion: Mapped[int] = mapped_column(TinyUns, nullable=False, default=3)
     canal_correo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     canal_push: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     __table_args__ = (UniqueConstraint("usuario_id", name="uq_alerta_configuracion_usuario"),)
+
+
+class PushSuscripcion(Base, Marcas):
+    """Un navegador o dispositivo que aceptó recibir notificaciones push (T50, RF-69).
+
+    `endpoint` es la dirección que da el servicio de push del navegador y es única; `p256dh` y `auth`
+    son las llaves con las que se cifra el mensaje para ese dispositivo. Un usuario puede tener varias
+    (celular y computadora). Se borra sola al borrar al usuario.
+    """
+    __tablename__ = "push_suscripcion"
+    id: Mapped[int] = mapped_column(Id, primary_key=True, autoincrement=True)
+    usuario_id: Mapped[int] = fk("usuario.id")
+    endpoint: Mapped[str] = mapped_column(String(500), nullable=False)
+    p256dh: Mapped[str] = mapped_column(String(200), nullable=False)
+    auth: Mapped[str] = mapped_column(String(100), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("endpoint", name="uq_push_suscripcion_endpoint"),
+        Index("ix_push_suscripcion_usuario", "usuario_id"),
+    )

@@ -5,7 +5,7 @@ from starlette.formparsers import MultiPartParser
 
 
 from app.api.routes import (alertas, auth, categorias, cuentas, deudas, cuenta, estados_cuenta, health,
-                            internos, movimientos, msi, priorizador, proyeccion, score, simulador, tarjetas)
+                            internos, movimientos, msi, notificaciones, priorizador, proyeccion, score, simulador, tarjetas)
 from app.core.config import settings
 from app.core import cifrado, seguridad
 from app.core.errores import registrar_manejadores
@@ -107,3 +107,4 @@ app.include_router(cuentas.router, prefix="/api/v1")   # cuentas (débito, efect
 app.include_router(simulador.router, prefix="/api/v1")
 app.include_router(priorizador.router, prefix="/api/v1")
 app.include_router(alertas.router, prefix="/api/v1")
+app.include_router(notificaciones.router, prefix="/api/v1")

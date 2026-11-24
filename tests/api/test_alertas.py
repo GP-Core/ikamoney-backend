@@ -12,7 +12,7 @@ from app.services.alertas_reglas import Hallazgo
 from tests.conftest import DEUDA, TARJETA, TestSession
 
 URL = "/api/v1/alertas"
-ALTA = {**TARJETA, "saldo_actual": 15000}     # 75 % de 20,000: sobre el umbral por defecto (70 %)
+ALTA = {**TARJETA, "saldo_actual": 15000}     # 75 % de 20,000: sobre el umbral por defecto (50 %)
 
 
 def _filas() -> list[Alerta]:
@@ -180,7 +180,7 @@ def test_la_respuesta_no_trae_saldos(client, h):
 # ------------------------------------------------------------ configuración
 def test_configuracion_por_defecto(client, h):
     r = client.get(f"{URL}/configuracion", headers=h)
-    assert r.json() == {"umbral_utilizacion": 70, "dias_anticipacion": 3,
+    assert r.json() == {"umbral_utilizacion": 50, "dias_anticipacion": 3,
                         "canales": {"correo": True, "push": False}}
 
 
@@ -197,7 +197,7 @@ def test_cambiar_el_umbral_reevalua_las_alertas(client, h):
 def test_put_parcial_solo_cambia_lo_enviado(client, h):
     client.put(f"{URL}/configuracion", json={"dias_anticipacion": 7}, headers=h)
     r = client.put(f"{URL}/configuracion", json={"canales": {"push": True}}, headers=h)
-    assert r.json() == {"umbral_utilizacion": 70, "dias_anticipacion": 7,
+    assert r.json() == {"umbral_utilizacion": 50, "dias_anticipacion": 7,
                         "canales": {"correo": True, "push": True}}
 
 
@@ -209,7 +209,7 @@ def test_put_parcial_solo_cambia_lo_enviado(client, h):
 def test_configuracion_invalida(client, h, cuerpo):
     r = client.put(f"{URL}/configuracion", json=cuerpo, headers=h)
     assert r.status_code == 422 and r.json()["codigo"] == "DATOS_INVALIDOS"
-    assert client.get(f"{URL}/configuracion", headers=h).json()["umbral_utilizacion"] == 70
+    assert client.get(f"{URL}/configuracion", headers=h).json()["umbral_utilizacion"] == 50
 
 
 def test_los_limites_del_rango_se_aceptan(client, h):
@@ -231,7 +231,7 @@ def test_otro_usuario_no_ve_ni_toca_mis_alertas(client, h, h2):
 
 def test_la_configuracion_es_por_usuario(client, h, h2):
     client.put(f"{URL}/configuracion", json={"umbral_utilizacion": 20}, headers=h)
-    assert client.get(f"{URL}/configuracion", headers=h2).json()["umbral_utilizacion"] == 70
+    assert client.get(f"{URL}/configuracion", headers=h2).json()["umbral_utilizacion"] == 50
 
 
 def test_la_alerta_de_otro_usuario_no_afecta(client, h, h2):

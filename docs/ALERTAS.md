@@ -2,14 +2,23 @@
 
 Motor de reglas, centro de notificaciones, configuración y revisión diaria. Todo bajo `/api/v1/alertas`, con el token del usuario, salvo la ruta del cron (`/api/internos/...`, con llave secreta).
 
-> **Por confirmar contra T15.** El documento con las reglas AL-01 a AL-04 no está en el repositorio. Las cuatro de abajo salen de RF-64, RF-65, CE-10 y el semáforo de `09-investigacion-financiera.md`. Si T15 dice otra cosa, cambian `app/services/alertas_reglas.py` y `app/core/reglas_alertas.json`; los endpoints no.
+> **Contrastadas con T15 (22-nov-2026).** El documento de requerimientos T15 ya está en `CONTEXT/12-analisis-requerimientos-t15.md`. No usa los códigos AL-01 a AL-04: son del equipo y se conservan. Lo que sí confirma es de dónde sale cada regla:
+>
+> | Regla | Requerimiento o historia en T15 |
+> |---|---|
+> | AL-01 | RF-64 · US 10.1 |
+> | AL-02 | RF-65 · US 10.1 · D-07 (valor del umbral) |
+> | AL-03 | D-01: Marisol y Rosa piden un aviso antes de la fecha de pago y ningún requerimiento lo cubre |
+> | AL-04 | CE-10 (extensión de RF-65) |
+>
+> **Umbral por defecto: 50 %** (antes 70 %). Cierra D-07: es el rojo del semáforo de T24 y la referencia del Buró de Crédito. El 30 % de T24 (amarillo, Experian) queda al alcance del usuario con el control de la pantalla de configuración. Si T15 cambia reglas o textos, se cambian `app/services/alertas_reglas.py` y `app/core/reglas_alertas.json`; los endpoints no.
 
 ## Reglas
 
 | Regla | Se dispara cuando… | Severidad | Configurable |
 |---|---|---|---|
 | **AL-01** | En algún mes de los próximos 12, los compromisos (pagos de tarjetas, MSI y cuotas de deudas) superan los ingresos. Una sola alerta, con el primer mes. Sin ningún ingreso registrado no avisa | `critica` | No |
-| **AL-02** | La utilización de una tarjeta, `(saldo + MSI pendiente) / límite`, llega al umbral y no pasa de 100 % | `atencion` | **Umbral**, 70 % por defecto |
+| **AL-02** | La utilización de una tarjeta, `(saldo + MSI pendiente) / límite`, llega al umbral y no pasa de 100 % | `atencion` | **Umbral**, 50 % por defecto |
 | **AL-03** | Faltan 0 a N días para la fecha límite de pago de una tarjeta con saldo | `atencion` | **Días de anticipación**, 3 por defecto |
 | **AL-04** | `saldo + MSI pendiente` supera el límite de la tarjeta (CE-10). **Sustituye** a AL-02: una tarjeta nunca tiene las dos a la vez | `critica` | No |
 
@@ -49,7 +58,7 @@ Query: `estado` = `activa` (por defecto), `resuelta` o `todas`; `limite` de 1 a 
       "regla": "AL-02",
       "severidad": "atencion",
       "titulo": "Utilización alta en BBVA Azul",
-      "mensaje": "BBVA Azul usa 70 % o más de su límite de crédito.",
+      "mensaje": "BBVA Azul usa 50 % o más de su límite de crédito.",
       "accion": "Paga parte del saldo o evita nuevas compras con esta tarjeta.",
       "referencia": "tarjeta:3",
       "estado": "activa",
@@ -77,7 +86,7 @@ Cuerpo: `{ "leida": true }` (o `false` para devolverla a no leída). Responde la
 ### `GET /api/v1/alertas/configuracion` · `PUT /api/v1/alertas/configuracion`
 
 ```json
-{ "umbral_utilizacion": 70, "dias_anticipacion": 3, "canales": { "correo": true, "push": false } }
+{ "umbral_utilizacion": 50, "dias_anticipacion": 3, "canales": { "correo": true, "push": false } }
 ```
 
 Sin configuración guardada, el `GET` devuelve estos valores por defecto. El `PUT` es parcial: solo cambia lo que se envía, y al menos un campo es obligatorio.
@@ -118,3 +127,11 @@ Ambas tienen `ON DELETE CASCADE` hacia `usuario` y se borran en `services/cuenta
 ## Pruebas
 
 `tests/unit/test_alertas_reglas.py` (cada regla, en el borde) y `tests/api/test_alertas.py` (no duplicar, resolver, reactivar, enfriamiento, configuración, aislamiento entre usuarios, cron).
+
+## Cambiar el valor por defecto en una base que ya existe
+
+El valor por defecto de quien nunca tocó su configuración sale de `core/reglas_alertas.json` (50), así que **no hace falta migrar nada**: los usuarios con una fila guardada conservan su umbral. Solo el `DEFAULT` de la columna sigue en 70 en una base creada antes del 22-nov-2026, y no se usa nunca porque el servicio siempre escribe el valor. Si se quiere dejarlo igual que `db/schema.sql`:
+
+```sql
+ALTER TABLE alerta_configuracion ALTER COLUMN umbral_utilizacion SET DEFAULT 50;
+```

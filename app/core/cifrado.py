@@ -18,6 +18,7 @@ import binascii
 import os
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import lru_cache
+from typing import Optional
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -85,28 +86,33 @@ def verificar_llave() -> None:
     _aes(settings.cifrado_llave)
 
 
-def cifrar_texto(texto: str, contexto: str) -> str:
-    verificar_llave()
+def cifrar_texto(texto: str, contexto: str, llave: Optional[str] = None) -> str:
+    """`llave` solo se pasa al rotar la llave (app/rotar_llave.py); por defecto es CIFRADO_LLAVE."""
+    if llave is None:
+        verificar_llave()
+        llave = settings.cifrado_llave
     nonce = os.urandom(12)
-    cifrado = _aes(settings.cifrado_llave).encrypt(nonce, texto.encode(), contexto.encode())
+    cifrado = _aes(llave).encrypt(nonce, texto.encode(), contexto.encode())
     return PREFIJO + base64.b64encode(nonce + cifrado).decode()
 
 
-def descifrar_texto(valor: str, contexto: str) -> str:
-    verificar_llave()
+def descifrar_texto(valor: str, contexto: str, llave: Optional[str] = None) -> str:
+    if llave is None:
+        verificar_llave()
+        llave = settings.cifrado_llave
     try:
         crudo = base64.b64decode(valor[len(PREFIJO):], validate=True)
-        return _aes(settings.cifrado_llave).decrypt(crudo[:12], crudo[12:], contexto.encode()).decode()
+        return _aes(llave).decrypt(crudo[:12], crudo[12:], contexto.encode()).decode()
     except (InvalidTag, binascii.Error, ValueError):
         # Nunca se incluye el valor ni el texto: solo dónde falló
         raise ErrorCifrado(f"No se pudo descifrar un valor de {contexto}: llave equivocada "
                            "o dato alterado.") from None
 
 
-def a_decimal(valor, contexto: str) -> Decimal:
+def a_decimal(valor, contexto: str, llave: Optional[str] = None) -> Decimal:
     """Lee lo que hay en la columna: texto cifrado, número en claro (texto o DECIMAL) o nada."""
     if isinstance(valor, str) and valor.startswith(PREFIJO):
-        valor = descifrar_texto(valor, contexto)
+        valor = descifrar_texto(valor, contexto, llave)
     try:
         return Decimal(str(valor)).quantize(_CENTAVO, rounding=ROUND_HALF_UP)
     except InvalidOperation:
