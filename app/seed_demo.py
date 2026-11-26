@@ -37,20 +37,20 @@ from app import models  # noqa: F401  (registra los modelos en Base.metadata)
 from app.core.config import settings
 from app.core.seguridad import crear_token, hash_contrasena
 from app.crear_tablas import CATEGORIAS_BASE
-from app.models import (AlertaConfiguracion, Categoria, ResumenMensual, ScoreHistorial, SesionCorte,
-                        Usuario)
+from app.models import (AlertaConfiguracion, Categoria, Gasto, Ingreso, Movimiento, ResumenMensual,
+                        ScoreHistorial, SesionCorte, Usuario)
 from app.schemas.auth import RegistroEntrada
 from app.schemas.categoria import CategoriaCrear
 from app.schemas.cuenta import CuentaEliminar
-from app.schemas.cuenta_financiera import CuentaCrear, MovimientoCuentaCrear
+from app.schemas.cuenta_financiera import CuentaCrear
 from app.schemas.deuda import DeudaCrear
 from app.schemas.estado_cuenta import (ConfirmarEntrada, DestinoConfirmar, MovimientoConfirmar,
                                        MovimientoOriginal, TarjetaConfirmar)
 from app.schemas.movimiento import MovimientoCrear
 from app.schemas.msi import MsiCrear
 from app.schemas.tarjeta import TarjetaCrear
-from app.services import (categorias, cuenta, cuentas, deudas, fechas, movimientos, movimientos_cuenta,
-                          msi, score, tarjetas)
+from app.services import (categorias, comunes, cuenta, cuentas, deudas, fechas, movimientos, msi, score,
+                          tarjetas)
 from app.services.estados_cuenta import confirmacion
 from app.services.score_formulas import nivel_de
 
@@ -245,6 +245,40 @@ _MOVIMIENTOS_CUENTA = {
 }
 
 
+# Líneas de la cuenta de débito que son el pago o cobro de algo recurrente: (modelo, concepto)
+_RECURRENTES = {
+    "Renta": (Gasto, "Renta"),
+    "Gimnasio": (Gasto, "Gimnasio"),
+    "CFE, agua e internet": (Gasto, "Luz, agua e internet"),
+    "Pago freelance": (Ingreso, "Proyectos freelance"),
+    "Nómina primera quincena": (Ingreso, "Sueldo quincenal"),
+    "Nómina segunda quincena": (Ingreso, "Sueldo quincenal"),
+}
+
+
+def _historia(db: Session, usuario: Usuario, cuenta_id: int, fecha: date, tipo: str, descripcion: str,
+              monto, **extra) -> None:
+    """Un movimiento que ya está reflejado en el saldo capturado: se guarda sin volver a moverlo."""
+    datos = dict(afecta_saldo=False)
+    datos.update(extra)
+    db.add(Movimiento(usuario_id=usuario.id, cuenta_id=cuenta_id, origen="manual",
+                      estado_revision="confirmado", fecha=fecha, descripcion=descripcion,
+                      monto=_d(monto), tipo=tipo, **datos))
+
+
+def _liga(db: Session, usuario: Usuario, descripcion: str, fecha: date) -> dict:
+    """Si la línea es una repetición de algo recurrente, la marca como pagada."""
+    if descripcion not in _RECURRENTES:
+        return {}
+    modelo, concepto = _RECURRENTES[descripcion]
+    r = db.scalar(select(modelo).where(modelo.usuario_id == usuario.id, modelo.descripcion == concepto))
+    if r is None or fecha not in fechas.ocurrencias_en_mes(r.frecuencia, r.fecha_inicio, r.fecha_fin,
+                                                           fecha.year, fecha.month):
+        return {}
+    columna = "gasto_id" if modelo is Gasto else "ingreso_id"
+    return {columna: r.id, "ocurrencia": fecha, "afecta_saldo": True}
+
+
 def _cuentas(db: Session, usuario: Usuario, hoy: date, cat: dict[str, int]) -> dict:
     n_cuentas = n_movs = 0
     for entrada, lineas in _MOVIMIENTOS_CUENTA.values():
@@ -255,10 +289,11 @@ def _cuentas(db: Session, usuario: Usuario, hoy: date, cat: dict[str, int]) -> d
                 fecha = _fecha(hoy, atras, dia)
                 if fecha > hoy:
                     continue
-                movimientos_cuenta.crear(db, usuario, c.id, MovimientoCuentaCrear(
-                    fecha=fecha, descripcion=desc, monto=monto, tipo=tipo,
-                    categoria_id=cat[categoria] if categoria else None))
+                extra = _liga(db, usuario, desc, fecha) if entrada.tipo == "debito" else {}
+                _historia(db, usuario, c.id, fecha, tipo, desc, monto,
+                          categoria_id=cat[categoria] if categoria else None, **extra)
                 n_movs += 1
+    comunes.confirmar(db, usuario)
     return {"cuentas": n_cuentas, "movimientos_cuenta": n_movs}
 
 
@@ -317,9 +352,9 @@ def _estados_y_movimientos_tarjeta(db: Session, usuario: Usuario, hoy: date, cor
             fecha = _fecha(hoy, atras, dia)
             if fecha > hoy:
                 continue
-            movimientos_cuenta.crear(db, usuario, bbva.id, MovimientoCuentaCrear(
-                fecha=fecha, descripcion=desc, monto=monto, tipo=tipo, plan_msi_id=plan_id))
+            _historia(db, usuario, bbva.id, fecha, tipo, desc, monto, plan_msi_id=plan_id)
             n_manuales += 1
+    comunes.confirmar(db, usuario)
     return {"estados_cuenta": n_estados, "movimientos_tarjeta": n_lineas + n_manuales}
 
 

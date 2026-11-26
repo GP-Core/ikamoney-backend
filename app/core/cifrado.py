@@ -50,10 +50,13 @@ COLUMNAS_CIFRADAS = (
     ("movimiento", "monto", False, None),
     ("movimiento", "monto_extraido", True, None),
     ("cuenta", "saldo_disponible", True, None),
+    ("movimiento", "aplicado", True, None),
 )
 # Tablas que nacieron ya cifradas: no existen en una base anterior a T53b, así que la migración
 # `app.migrar_cifrado` no las toca (no hay montos en claro que convertir).
 TABLAS_NACIDAS_CIFRADAS = frozenset({"cuenta"})
+# Lo mismo para columnas nuevas de tablas anteriores (las agrega `app.migrar_saldos`)
+COLUMNAS_NACIDAS_CIFRADAS = frozenset({("movimiento", "aplicado")})
 
 
 class ErrorCifrado(Exception):

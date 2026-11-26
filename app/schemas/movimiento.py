@@ -26,6 +26,8 @@ class MovimientoCrear(Entrada):
     categoria_id: Optional[int] = Field(default=None, ge=1)   # obligatoria si es gasto
     clase: Optional[Clase] = None                              # obligatoria si es gasto
     activo: bool = True
+    # Con qué cuenta se paga o dónde se recibe. Sin cuenta no se mueve ningún saldo
+    cuenta_id: Optional[int] = Field(default=None, ge=1)
 
 
 class MovimientoEditar(Edicion):
@@ -39,10 +41,11 @@ class MovimientoEditar(Edicion):
     categoria_id: Optional[int] = Field(default=None, ge=1)
     clase: Optional[Clase] = None
     activo: Optional[bool] = None
+    cuenta_id: Optional[int] = Field(default=None, ge=1)     # null = quitar la cuenta
 
 
 class MovimientoOut(BaseModel):
-    id: str                                      # "ingreso-5" / "gasto-12"
+    id: str                                      # "ingreso-5" / "gasto-12" ("compra-8" si fue con tarjeta)
     tipo: TipoMov
     concepto: str
     monto: Dinero
@@ -53,10 +56,23 @@ class MovimientoOut(BaseModel):
     categoria_id: Optional[int]
     categoria: Optional[str]
     clase: Optional[str]
+    cuenta_id: Optional[int] = None
+    cuenta_nombre: Optional[str] = None
+    cuenta_tipo: Optional[str] = None
+    # Solo al crear o editar: cómo quedó la cuenta
+    saldo_cuenta: Optional[Dinero] = None
+    saldo_negativo: bool = False
+    # "compra_tarjeta": no quedó como gasto del mes, sino como compra en la tarjeta (T18)
+    registrado_como: Literal["registro", "compra_tarjeta"] = "registro"
 
 
 class MovimientoMesOut(MovimientoOut):
     fecha_ocurrencia: date
+    # True si esta repetición ya movió el saldo de una cuenta; `monto` es entonces el real
+    pagado: bool = False
+    movimiento_id: Optional[int] = None
+    fecha_pago: Optional[date] = None
+    monto_planeado: Optional[Dinero] = None      # solo si lo pagado fue distinto de lo planeado
 
 
 class TotalesOut(BaseModel):
@@ -76,3 +92,22 @@ class ListaMesOut(BaseModel):
 class MovimientoEliminadoOut(BaseModel):
     id: str
     eliminado: bool = True
+
+
+class OcurrenciaCrear(Entrada):
+    """"Ya lo pagué" / "Ya me cayó" de una repetición de un gasto o ingreso recurrente."""
+    ocurrencia: date                                          # la fecha que se está cubriendo
+    cuenta_id: Optional[int] = Field(default=None, ge=1)      # por defecto, la del registro
+    monto: Optional[Dinero] = Field(default=None, gt=0)       # si fue distinto de lo planeado
+    fecha: Optional[date] = None                              # cuándo se pagó (por defecto, la ocurrencia o hoy)
+
+
+class OcurrenciaOut(BaseModel):
+    movimiento_id: int
+    ocurrencia: date
+    fecha: date
+    monto: Dinero
+    cuenta_id: int
+    cuenta_nombre: str
+    saldo_cuenta: Dinero
+    saldo_negativo: bool

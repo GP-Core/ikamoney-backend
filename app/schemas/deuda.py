@@ -50,3 +50,4 @@ class DeudaOut(BaseModel):
     fecha_inicio: Optional[date]
     estatus: str                              # derivado: saldo 0 => 'liquidada'
     proxima_fecha_pago: Optional[date]
+    pagado_mes: Dinero = 0               # pagos registrados este mes

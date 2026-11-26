@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errores import ApiError
-from app.models import EstadoCuenta, PlanMsi, Tarjeta, Usuario
+from app.models import EstadoCuenta, Movimiento, PlanMsi, Tarjeta, Usuario
 from app.schemas.tarjeta import (TarjetaCrear, TarjetaEditar, TarjetaEliminadaOut,
                                  TarjetaOut)
 from app.services import fechas, formulas
@@ -41,8 +41,20 @@ def _pendientes_msi(db: Session, ids: list[int]) -> dict[int, Decimal]:
     return formulas.pendiente_msi_por_tarjeta(planes)
 
 
+def _pagado_este_mes(db: Session, ids: list[int], hoy: date) -> dict[int, Decimal]:
+    """Dinero de los pagos registrados a cada tarjeta en el mes en curso."""
+    if not ids:
+        return {}
+    salida: dict[int, Decimal] = {}
+    for m in db.scalars(select(Movimiento).where(
+            Movimiento.cuenta_id.in_(ids), Movimiento.tipo == "pago", Movimiento.afecta_saldo.is_(True),
+            Movimiento.fecha >= hoy.replace(day=1), Movimiento.fecha <= hoy)):
+        salida[m.cuenta_id] = salida.get(m.cuenta_id, Decimal("0.00")) + m.monto
+    return salida
+
+
 def a_out(t: Tarjeta, hoy: date, pagos: dict[int, date],
-          pendiente_msi: Decimal = Decimal("0")) -> TarjetaOut:
+          pendiente_msi: Decimal = Decimal("0"), pagado: Decimal = Decimal("0.00")) -> TarjetaOut:
     """Arma la respuesta con los campos derivados (disponible, % usado, próximas fechas).
     El crédito disponible resta el saldo y lo que falta pagar de los MSI, igual que el simulador."""
     if t.limite_credito > 0:
@@ -58,13 +70,15 @@ def a_out(t: Tarjeta, hoy: date, pagos: dict[int, date],
         tasa_anual=t.tasa_anual, activa=t.activa,
         proxima_fecha_corte=fechas.proxima_fecha(t.dia_corte, hoy),
         proxima_fecha_pago=pagos.get(t.id) or fechas.proxima_fecha(t.dia_pago, hoy),
+        pagado_mes=pagado,
     )
 
 
 def _out(db: Session, t: Tarjeta) -> TarjetaOut:
     hoy = fechas.hoy_mx()
     return a_out(t, hoy, _pagos_de_estados(db, [t.id], hoy),
-                 _pendientes_msi(db, [t.id]).get(t.id, Decimal("0")))
+                 _pendientes_msi(db, [t.id]).get(t.id, Decimal("0")),
+                 _pagado_este_mes(db, [t.id], hoy).get(t.id, Decimal("0.00")))
 
 
 def listar(db: Session, usuario: Usuario, activa: Optional[bool] = None) -> list[TarjetaOut]:
@@ -76,7 +90,9 @@ def listar(db: Session, usuario: Usuario, activa: Optional[bool] = None) -> list
     ids = [t.id for t in tarjetas]
     pagos = _pagos_de_estados(db, ids, hoy)
     pendientes = _pendientes_msi(db, ids)
-    return [a_out(t, hoy, pagos, pendientes.get(t.id, Decimal("0"))) for t in tarjetas]
+    pagado = _pagado_este_mes(db, ids, hoy)
+    return [a_out(t, hoy, pagos, pendientes.get(t.id, Decimal("0")), pagado.get(t.id, Decimal("0.00")))
+            for t in tarjetas]
 
 
 def crear(db: Session, usuario: Usuario, datos: TarjetaCrear) -> TarjetaOut:

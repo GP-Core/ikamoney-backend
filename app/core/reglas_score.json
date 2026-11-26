@@ -1,5 +1,5 @@
 {
-  "version_modelo": "T25-v1",
+  "version_modelo": "T25-v2",
   "fuente": "Anexo T25, Índice de Salud Financiera (Fórmulas 11 a 14). Umbrales de T24.",
   "nota": "Los pesos están en porcentaje y deben sumar 100. Cambiar un peso o un punto de referencia aquí cambia el score sin tocar el código; cualquier cambio se debe reflejar también en T25 y en la hoja T26, y subir version_modelo.",
   "factores": [
@@ -52,9 +52,10 @@
         "con_atraso": 0
       },
       "fuente_puntos": "T25, a partir de T23: pagar solo el mínimo alarga la deuda y multiplica los intereses; el atraso genera cargos y afecta el historial.",
-      "justificacion_peso": "Pagar solo el mínimo o con atraso encarece la deuda (T23), pero hoy este dato no se verifica con el banco, así que pesa poco. El atraso además activa el tope de 59 puntos."
+      "justificacion_peso": "Pagar solo el mínimo o con atraso encarece la deuda (T23). Se calcula con los pagos que registras y, como no se verifican con el banco, pesa poco. Un atraso confirmado activa el tope de 59 puntos."
     }
   ],
   "comportamiento_por_defecto": "solo_minimo",
+  "atraso_desde_pagos_capturados": false,
   "tope_riesgo_inmediato": 59
 }

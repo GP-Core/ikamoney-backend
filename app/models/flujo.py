@@ -22,6 +22,8 @@ class Ingreso(Base, Marcas):
     )
     id: Mapped[int] = mapped_column(Id, primary_key=True, autoincrement=True)
     usuario_id: Mapped[int] = fk("usuario.id")
+    # Con qué cuenta se recibe. SET NULL: borrar la cuenta no borra el ingreso
+    cuenta_id: Mapped[Optional[int]] = fk("cuenta.id", "SET NULL", nullable=True)
     descripcion: Mapped[str] = mapped_column(String(120), nullable=False)
     monto: Mapped[Decimal] = mapped_column(dinero_cifrado("ingreso", "monto"), nullable=False)
     frecuencia: Mapped[str] = mapped_column(Enum(*FRECUENCIAS, name="ingreso_frecuencia"), nullable=False)
@@ -41,6 +43,8 @@ class Gasto(Base, Marcas):
     usuario_id: Mapped[int] = fk("usuario.id")
     # RESTRICT: no se puede borrar una categoría que tenga gastos (T18 §3)
     categoria_id: Mapped[int] = fk("categoria.id", "RESTRICT")
+    # Con qué cuenta se paga (nunca una tarjeta: esa compra es solo un movimiento, T18)
+    cuenta_id: Mapped[Optional[int]] = fk("cuenta.id", "SET NULL", nullable=True)
     descripcion: Mapped[str] = mapped_column(String(120), nullable=False)
     tipo: Mapped[str] = mapped_column(Enum("fijo", "variable", name="gasto_tipo"), nullable=False)
     monto: Mapped[Decimal] = mapped_column(dinero_cifrado("gasto", "monto"), nullable=False)

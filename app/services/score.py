@@ -81,17 +81,25 @@ def evaluar(prep: proyeccion.Preparacion, reglas: ReglasScore,
                                             p.mensualidades_pagadas)
                      for p in prep.planes if p.tarjeta_id in activas), CERO)
     pendiente += pendiente_msi_extra
-    comportamiento = reglas.comportamiento_por_defecto
+    medido = prep.comportamiento
+    comportamiento = medido.categoria or reglas.comportamiento_por_defecto
     entrada = EntradaScore(
-        ingreso=mes1.ingresos, compromisos=mes1.compromisos,
-        mensualidades_msi=mes1.mensualidades_msi, flujo=mes1.flujo,
+        ingreso=mes1.ingresos, compromisos=mes1.compromisos_exigidos,
+        mensualidades_msi=mes1.mensualidades_msi, flujo=mes1.flujo_ordinario,
         saldo_tarjetas=sum((t.saldo_actual for t in prep.tarjetas), CERO),
         pendiente_msi=pendiente,
         limite_total=sum((t.limite_credito for t in prep.tarjetas), CERO),
         comportamiento_pago=comportamiento)
 
-    supuestos = [f"Se considera que {TEXTO_COMPORTAMIENTO[comportamiento]} de tus tarjetas "
-                 "(supuesto de T25), porque todavía no se captura tu forma de pago."]
+    if medido.supuesto:
+        supuestos = [f"Se considera que {TEXTO_COMPORTAMIENTO[comportamiento]} de tus tarjetas "
+                     "(supuesto de T25), porque faltan pagos por registrar del último periodo."]
+    else:
+        supuestos = ["Tu forma de pago sale de los pagos que registraste en el último periodo de cada "
+                     "tarjeta." + (f" Cuenta la de {medido.tarjeta}." if medido.tarjeta and medido.categoria != "pago_total" else "")]
+    if medido.tardias:
+        supuestos.append("No se cubrió el mínimo antes de la fecha límite en: "
+                         + ", ".join(medido.tardias) + ". Revisa la fecha de tus pagos.")
     if entrada.limite_total <= 0:
         supuestos.append("No tienes tarjetas: la utilización de crédito no se toma en cuenta y su "
                          "peso se reparte entre los demás factores (regla 3 de T25).")
@@ -115,17 +123,19 @@ def _factor_out(f) -> FactorOut:
 def calcular(db: Session, usuario: Usuario) -> ScoreOut:
     """Score del mes en curso con su nivel y su desglose; o la lista de datos que faltan."""
     reglas = reglas_vigentes()
-    periodo, r, faltantes, supuestos = _evaluar(db, usuario, reglas)
+    prep = proyeccion.preparar(db, usuario, formulas.HORIZONTE_MIN)
+    periodo, r, faltantes, supuestos = evaluar(prep, reglas)
     if r is None:
         return ScoreOut(estado="datos_faltantes", puntaje=None, puntaje_bruto=None, nivel=None,
                         nivel_texto=None, tope_aplicado=False, motivo_tope=None, periodo=periodo,
                         version_modelo=reglas.version_modelo, factores=[], orden_mejora=[],
-                        faltantes=faltantes, supuestos=[])
+                        faltantes=faltantes, supuestos=[], comportamiento_supuesto=True)
     return ScoreOut(estado="calculado", puntaje=r.puntaje, puntaje_bruto=_f(r.puntaje_bruto),
                     nivel=r.nivel, nivel_texto=r.nivel_texto, tope_aplicado=r.tope_aplicado,
                     motivo_tope=r.motivo_tope, periodo=periodo, version_modelo=r.version_modelo,
                     factores=[_factor_out(f) for f in r.factores], orden_mejora=r.orden_mejora,
-                    faltantes=faltantes, supuestos=supuestos)
+                    faltantes=faltantes, supuestos=supuestos,
+                    comportamiento_supuesto=prep.comportamiento.supuesto)
 
 
 # ------------------------------------------------------------------ historial

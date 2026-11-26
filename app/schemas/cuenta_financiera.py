@@ -51,6 +51,7 @@ class CuentaOut(BaseModel):
 
 class CuentaEliminadaOut(EliminadoOut):
     movimientos_eliminados: int
+    gastos_desligados: int = 0            # gastos e ingresos que siguen en Balance, ya sin cuenta
 
 
 # -------------------------------------------------------------- movimientos
@@ -85,6 +86,13 @@ class MovimientoCuentaOut(BaseModel):
     tipo: TipoMovimiento
     categoria_id: Optional[int]
     plan_msi_id: Optional[int]
+    gasto_id: Optional[int] = None
+    ingreso_id: Optional[int] = None
+    en_balance: bool = False              # tiene su gasto o ingreso en Balance
+    es_pago: bool = False                 # pago de tarjeta o préstamo: se elimina, no se edita
+    # Solo al crear o editar: cómo quedó la cuenta
+    saldo_cuenta: Optional[Dinero] = None
+    saldo_negativo: bool = False
 
 
 class TotalesMovimientosOut(BaseModel):

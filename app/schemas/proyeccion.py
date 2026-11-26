@@ -49,7 +49,9 @@ class ResumenOut(BaseModel):
 
 
 class SupuestosOut(BaseModel):
-    ahorro_inicial: Dinero
+    ahorro_inicial: Dinero               # con lo que arranca el mes: lo de hoy más lo ya reflejado
+    ahorro_en_cuentas: Dinero = 0        # el dinero de hoy (cuentas o ?ahorro_inicial=)
+    reflejado_en_cuentas: Dinero = 0     # de este mes, lo que ya entró o salió de las cuentas
     origen_ahorro: Literal["cuentas", "parametro"]   # de dónde salió: suma de cuentas o ?ahorro_inicial=
     gastos_variables_estimados: Dinero
     base_gastos_variables: BaseGastosVariables

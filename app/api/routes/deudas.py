@@ -6,6 +6,8 @@ from fastapi import APIRouter, Query
 from app.api.deps import Db, IdRuta, UsuarioActual
 from app.schemas.base import EliminadoOut
 from app.schemas.deuda import DeudaCrear, DeudaEditar, DeudaOut
+from app.schemas.pago import PagoCrear, PagoOut
+from app.services import pagos
 from app.services import deudas as servicio
 
 router = APIRouter(prefix="/deudas", tags=["Deudas"])
@@ -36,3 +38,9 @@ def editar(id: IdRuta, body: DeudaEditar, db: Db, usuario: UsuarioActual):
 @router.delete("/{id}", response_model=EliminadoOut, summary="Elimina una deuda")
 def eliminar(id: IdRuta, db: Db, usuario: UsuarioActual):
     return servicio.eliminar(db, usuario, id)
+
+
+@router.post("/{id}/pagos", response_model=PagoOut, status_code=201,
+             summary="Paga la deuda desde una cuenta: baja el saldo de las dos")
+def pagar(id: IdRuta, body: PagoCrear, db: Db, usuario: UsuarioActual):
+    return pagos.pagar_deuda(db, usuario, id, body)

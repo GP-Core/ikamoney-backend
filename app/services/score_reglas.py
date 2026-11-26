@@ -44,6 +44,8 @@ class ReglasScore:
     factores: dict[str, ReglaFactor]
     comportamiento_por_defecto: str
     tope_riesgo_inmediato: Decimal
+    # True: un pago registrado tarde cuenta como atraso, con su tope. False: como "solo mínimo"
+    atraso_desde_pagos_capturados: bool = False
 
     @property
     def suma_pesos(self) -> Decimal:
@@ -104,7 +106,10 @@ def construir(datos: dict) -> ReglasScore:
         version_modelo=str(datos.get("version_modelo") or ""),
         factores={c: factores[c] for c in FACTORES},          # siempre en el orden de T25
         comportamiento_por_defecto=datos.get("comportamiento_por_defecto", "solo_minimo"),
-        tope_riesgo_inmediato=Decimal(str(datos.get("tope_riesgo_inmediato", 59))))
+        tope_riesgo_inmediato=Decimal(str(datos.get("tope_riesgo_inmediato", 59))),
+        atraso_desde_pagos_capturados=datos.get("atraso_desde_pagos_capturados", False))
+    if not isinstance(reglas.atraso_desde_pagos_capturados, bool):
+        raise _error("atraso_desde_pagos_capturados debe ser true o false.")
     if not reglas.version_modelo:
         raise _error("falta version_modelo.")
     if reglas.suma_pesos != CIEN:

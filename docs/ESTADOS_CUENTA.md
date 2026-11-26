@@ -249,7 +249,7 @@ Guarda en **una sola transacción** la tarjeta (nueva o actualizada), el estado 
             "editadoPorUsuario" }] }
 ```
 
-- **201** `{estadoCuentaId, tarjetaId, tarjetaNueva, planesCreados, movimientosGuardados}`.
+- **201** `{estadoCuentaId, tarjetaId, tarjetaNueva, planesCreados, movimientosGuardados, saldoTarjeta, pagosDespuesDelCorte}`. En una tarjeta que ya existe, `saldoTarjeta` es el saldo del PDF más los cargos y menos los pagos capturados después del corte (`docs/SALDOS.md`).
 - **Misma `claveConfirmacion`:** 200 con la misma respuesta y sin crear nada (reintentar no duplica).
 - **Errores:** 404 `TARJETA_NO_ENCONTRADA` (ajena o inexistente); 409 `ESTADO_DUPLICADO` (esa tarjeta ya tiene un estado con ese corte); 422 con el campo indexado (`msi.2.monto_original`, `movimientos.1.fecha`, `tarjeta.limite_credito`); 400 si la tarjeta está inactiva.
 - **Tarjeta nueva:** exige banco, límite, día de corte y día de pago. **Existente:** solo se actualizan los datos que vengan.

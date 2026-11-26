@@ -134,3 +134,5 @@ class ConfirmarOut(_Camel):
     tarjeta_nueva: bool
     planes_creados: int
     movimientos_guardados: int
+    saldo_tarjeta: Dinero                 # cómo quedó la tarjeta
+    pagos_despues_del_corte: Dinero       # pagos ya registrados que se descontaron del saldo del PDF

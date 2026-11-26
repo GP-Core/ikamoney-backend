@@ -328,7 +328,7 @@ def priorizar(db: Session, usuario: Usuario, extra_mensual: Decimal = CERO) -> P
     msi, msi_mes = _msi(prep)
     minimos = sum((k.pago_minimo for k in orden if k.pago_minimo is not None), CERO)
     # Lo que le sobra al usuario en su peor mes (Fórmula 3, T33): tope del extra (CE-09)
-    flujo_minimo = (formulas.proyectar(prep.entrada, formulas.HORIZONTE_DEFECTO).flujo_minimo
+    flujo_minimo = (min(m.flujo_ordinario for m in formulas.proyectar(prep.entrada, formulas.HORIZONTE_DEFECTO).meses)
                     if prep.entrada else None)
 
     supuestos = ["El orden sigue el método avalancha de T25 (Fórmula 9): primero la tasa mensual "

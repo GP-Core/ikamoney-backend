@@ -51,6 +51,7 @@ class ScoreOut(BaseModel):
     orden_mejora: list[ClaveFactor]       # de la que más puntos pierde a la que menos
     faltantes: list[FaltanteOut]
     supuestos: list[str]
+    comportamiento_supuesto: bool = True  # False: sale de los pagos registrados
 
 
 class PuntoHistorialOut(BaseModel):

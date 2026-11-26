@@ -104,7 +104,7 @@ def _datos(db: Session, usuario: Usuario) -> DatosAlertas:
     if prep.entrada is not None:
         res = formulas.proyectar(prep.entrada, reglas.horizonte_meses)
         meses = [MesDatos(periodo=f"{p[0]:04d}-{p[1]:02d}", ingresos=m.ingresos,
-                          compromisos=m.compromisos)
+                          compromisos=m.compromisos_exigidos)
                  for m, p in zip(res.meses, prep.periodos)]
     pagos = _pagos_de_estados(db, [t.id for t in prep.tarjetas], prep.hoy)
     tarjetas = []

@@ -25,7 +25,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
 from app.core import cifrado
-from app.core.cifrado import COLUMNAS_CIFRADAS, PREFIJO, TABLAS_NACIDAS_CIFRADAS
+from app.core.cifrado import (COLUMNAS_CIFRADAS, COLUMNAS_NACIDAS_CIFRADAS, PREFIJO,
+                              TABLAS_NACIDAS_CIFRADAS)
 
 # CHECK que comparan montos y hay que quitar. Los nombres difieren según cómo se creó la base
 # (db/schema.sql o create_all con los modelos), así que se buscan los dos.
@@ -63,7 +64,7 @@ class MigracionError(Exception):
 def _tablas() -> dict[str, list[tuple[str, bool, Optional[str]]]]:
     por_tabla: dict[str, list] = {}
     for tabla, columna, nulo, defecto in COLUMNAS_CIFRADAS:
-        if tabla in TABLAS_NACIDAS_CIFRADAS:
+        if tabla in TABLAS_NACIDAS_CIFRADAS or (tabla, columna) in COLUMNAS_NACIDAS_CIFRADAS:
             continue
         por_tabla.setdefault(tabla, []).append((columna, nulo, defecto))
     return por_tabla

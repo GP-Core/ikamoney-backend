@@ -1,11 +1,13 @@
 """Endpoints de ingresos y gastos. Solo HTTP: la lógica vive en app/services/movimientos.py."""
+from datetime import date
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Query
 
 from app.api.deps import Db, UsuarioActual
 from app.schemas.movimiento import (ListaMesOut, MovimientoCrear, MovimientoEditar,
-                                    MovimientoEliminadoOut, MovimientoOut)
+                                    MovimientoEliminadoOut, MovimientoOut, OcurrenciaCrear,
+                                    OcurrenciaOut)
 from app.services import movimientos as servicio
 
 router = APIRouter(prefix="/movimientos", tags=["Ingresos y gastos"])
@@ -36,3 +38,15 @@ def editar(id: str, body: MovimientoEditar, db: Db, usuario: UsuarioActual):
 @router.delete("/{id}", response_model=MovimientoEliminadoOut, summary="Elimina un movimiento")
 def eliminar(id: str, db: Db, usuario: UsuarioActual):
     return servicio.eliminar(db, usuario, id)
+
+
+@router.post("/{id}/ocurrencias", response_model=OcurrenciaOut, status_code=201,
+             summary="Marca como pagada (o recibida) una repetición de algo recurrente")
+def registrar_ocurrencia(id: str, body: OcurrenciaCrear, db: Db, usuario: UsuarioActual):
+    return servicio.registrar_ocurrencia(db, usuario, id, body)
+
+
+@router.delete("/{id}/ocurrencias/{fecha}", response_model=MovimientoEliminadoOut,
+               summary="Desmarca una repetición y devuelve el dinero a la cuenta")
+def quitar_ocurrencia(id: str, fecha: date, db: Db, usuario: UsuarioActual):
+    return servicio.quitar_ocurrencia(db, usuario, id, fecha)

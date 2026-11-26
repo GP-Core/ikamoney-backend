@@ -70,9 +70,10 @@ def test_cargo_en_debito_con_categoria_base(client, h, debito, cat):
     assert m["categoria_id"] == cat and m["monto"] == 250.75
 
 
-def test_en_efectivo_tambien(client, h):
+def test_en_efectivo_tambien(client, h, cat):
     efectivo = _cuenta(client, h, tipo="efectivo")
-    assert _crear(client, h, efectivo, tipo="cargo", descripcion="Tianguis")["cuenta_id"] == efectivo
+    assert _crear(client, h, efectivo, tipo="cargo", descripcion="Tianguis",
+                  categoria_id=cat)["cuenta_id"] == efectivo
 
 
 @pytest.mark.parametrize("tipo", ["pago", "interes", "comision", "mensualidad_msi"])
@@ -153,18 +154,18 @@ def test_categoria_de_otro_usuario_no_existe(client, h, h2, debito):
 
 
 # ------------------------------------------------------------------ listado
-def test_lista_el_mes_actual_con_totales(client, h, debito):
+def test_lista_el_mes_actual_con_totales(client, h, debito, cat):
     _crear(client, h, debito, monto=5000)
-    _crear(client, h, debito, tipo="cargo", monto=1200.50, fecha="2026-03-12")
-    _crear(client, h, debito, tipo="cargo", monto=40, fecha="2026-02-20")        # otro mes
+    _crear(client, h, debito, tipo="cargo", monto=1200.50, fecha="2026-03-12", categoria_id=cat)
+    _crear(client, h, debito, tipo="cargo", monto=40, fecha="2026-02-20", categoria_id=cat)   # otro mes
     d = client.get(_url(debito), headers=h).json()
     assert d["mes"] == "2026-03" and d["cuenta_id"] == debito
     assert d["totales"] == {"entradas": 5000.0, "salidas": 1200.5, "neto": 3799.5}
     assert [m["fecha"] for m in d["movimientos"]] == ["2026-03-12", "2026-03-10"]    # más reciente primero
 
 
-def test_lista_otro_mes(client, h, debito):
-    _crear(client, h, debito, tipo="cargo", monto=40, fecha="2026-02-20")
+def test_lista_otro_mes(client, h, debito, cat):
+    _crear(client, h, debito, tipo="cargo", monto=40, fecha="2026-02-20", categoria_id=cat)
     d = client.get(_url(debito), params={"mes": "2026-02"}, headers=h).json()
     assert d["mes"] == "2026-02" and d["totales"]["salidas"] == 40.0 and len(d["movimientos"]) == 1
 
@@ -202,8 +203,8 @@ def test_filtra_por_estado_de_cuenta(client, h, tarjeta, usuario1):
 
 
 # ------------------------------------------------------------ editar y eliminar
-def test_editar_cambia_solo_lo_enviado(client, h, debito):
-    m = _crear(client, h, debito, tipo="cargo", monto=100, descripcion="Super")
+def test_editar_cambia_solo_lo_enviado(client, h, debito, cat):
+    m = _crear(client, h, debito, tipo="cargo", monto=100, descripcion="Super", categoria_id=cat)
     r = client.put(_url(debito, m["id"]), json={"monto": 150.25}, headers=h)
     assert r.status_code == 200 and r.json()["monto"] == 150.25 and r.json()["descripcion"] == "Super"
     assert r.json()["estado_revision"] == "confirmado"        # lo manual no pasa a 'corregido'

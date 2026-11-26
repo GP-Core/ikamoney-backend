@@ -48,6 +48,7 @@ class TarjetaOut(BaseModel):
     activa: bool
     proxima_fecha_corte: date             # derivada de dia_corte
     proxima_fecha_pago: date
+    pagado_mes: Dinero = 0               # pagos registrados este mes
 
 
 class TarjetaEliminadaOut(EliminadoOut):

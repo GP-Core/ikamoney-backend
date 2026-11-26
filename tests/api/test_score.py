@@ -123,7 +123,7 @@ def test_estructura_de_respuesta(client, h, perfil_t26):
     """Contrato publicado para T34, T37 y T38: si cambia, avisarles."""
     d = client.get(URL, headers=h).json()
     assert set(d) == {"estado", "puntaje", "puntaje_bruto", "nivel", "nivel_texto",
-                      "tope_aplicado", "motivo_tope", "periodo", "version_modelo", "factores",
+                      "tope_aplicado", "motivo_tope", "periodo", "version_modelo", "factores", "comportamiento_supuesto",
                       "orden_mejora", "faltantes", "supuestos"}
     assert set(d["factores"][0]) == {"clave", "nombre", "formula", "disponible", "peso",
                                      "peso_efectivo", "valor", "categoria", "subpuntaje", "aporte",

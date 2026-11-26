@@ -26,7 +26,7 @@ Ambos requieren token JWT y devuelven solo los datos del usuario de la sesión.
       "tope_aplicado": false,
       "motivo_tope": null,
       "periodo": "2026-03",
-      "version_modelo": "T25-v1",
+      "version_modelo": "T25-v2",
       "factores": [
         {
           "clave": "utilizacion_credito",
@@ -48,7 +48,8 @@ Ambos requieren token JWT y devuelven solo los datos del usuario de la sesión.
       ],
       "orden_mejora": ["utilizacion_credito", "comportamiento_pago", "flujo_libre"],
       "faltantes": [],
-      "supuestos": ["Se considera que pagas solo el mínimo de tus tarjetas (supuesto de T25), porque todavía no se captura tu forma de pago."]
+      "supuestos": ["Se considera que pagas solo el mínimo de tus tarjetas (supuesto de T25), porque faltan pagos por registrar del último periodo."],
+      "comportamiento_supuesto": true
     }
 
 | Campo | Significado |
@@ -83,7 +84,7 @@ Usuario nuevo o sin ingresos: `estado` = `datos_faltantes`; `puntaje`, `puntaje_
       "meses": 12,
       "puntos": [
         { "periodo": "2026-03", "puntaje": 78, "nivel": "en_revision", "nivel_texto": "En revisión",
-          "calculado_en": "2026-03-15T10:42:05", "version_modelo": "T25-v1" }
+          "calculado_en": "2026-03-15T10:42:05", "version_modelo": "T25-v2" }
       ]
     }
 
@@ -120,7 +121,25 @@ Para ajustar un peso: cambiarlo en el JSON, cuidar que sigan sumando 100, subir 
 | --- | --- | --- |
 | 1 | Niveles: Saludable, **Atención**, **Riesgo**, Crítico | Saludable, **En revisión**, **En riesgo**, Crítico (mismos cortes, nombres de T17). Corregir también la hoja T26 y el documento de requerimientos (que dice "Estable"). |
 | 2 | Los pesos son "propuesta del equipo" sin explicar cada uno | Agregar la justificación de cada peso (es el texto de `justificacion_peso` del JSON). |
-| 3 | `comportamiento_pago` sale "del estado de cuenta o captura" | Mientras no exista dónde capturarlo, se usa "solo mínimo", que es el supuesto general de T25 ("el usuario paga al menos el mínimo"). |
+| 3 | `comportamiento_pago` sale "del estado de cuenta o captura" | Sale de los pagos registrados (T25-v2, ver §7). Sin datos suficientes se usa "solo mínimo", el supuesto general de T25. |
 | 4 | Regla 4: puntos perdidos = wᶠ × (100 − sᶠ) | Usar el peso efectivo cuando se omite un factor: wᶠ ÷ Σw disponibles. Con los cinco factores da lo mismo. |
 | 5 | Reglas 1 (redondeo) y 2 (tope) sin orden | Primero el tope sobre el score bruto y después el redondeo, como ya lo hace la hoja T26. |
 | 6 | No dice de dónde salen ingreso y flujo | Ingreso = ingresos del mes en curso, contando recurrentes; flujo = Fórmula 3, mes 1 (T33). |
+
+## 7. Comportamiento de pago (T25-v2)
+
+Se calcula en `services/comportamiento_pago.py` con los pagos registrados (`docs/SALDOS.md`). Los pesos,
+las calificaciones y los niveles no cambian.
+
+- **Periodo:** el último ciclo cerrado de cada tarjeta activa, del corte a la fecha límite. Si el estado
+  de cuenta es de ese ciclo se usan sus fechas, su pago para no generar intereses y su mínimo; si no,
+  los días de corte y pago, el saldo al corte y el mínimo de Banxico.
+- **Categoría:** cubrir lo que se debía = pago total; más que el mínimo; el mínimo. Sin deuda = pago total.
+- **Varias tarjetas:** cuenta la peor de las que tenían deuda.
+- **Supuesto:** si a alguna tarjeta con deuda le faltan pagos, se usa `comportamiento_por_defecto` y
+  `comportamiento_supuesto` es `true`.
+- **Atrasos:** con `atraso_desde_pagos_capturados: false`, no cubrir el mínimo a tiempo cuenta como "solo
+  mínimo" y se avisa en `supuestos`, sin el tope de 59. Con `true` cuenta como atraso, con su tope.
+- **Historial:** los meses anteriores conservan su cálculo y su `version_modelo`.
+
+Falta reflejar esta versión en el documento T25 y en la hoja T26.

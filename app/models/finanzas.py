@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (CHAR, TIMESTAMP, Boolean, CheckConstraint, Date, Enum, ForeignKey,
-                        ForeignKeyConstraint, Numeric, String, UniqueConstraint, case)
+                        ForeignKeyConstraint, Numeric, String, UniqueConstraint, case, text)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -132,6 +132,9 @@ class Movimiento(Base, Marcas):
         ForeignKeyConstraint(["estado_cuenta_id", "cuenta_id"], ["estado_cuenta.id", "estado_cuenta.tarjeta_id"],
                              ondelete="CASCADE", name="fk_mov_estado_cuenta"),
         CheckConstraint("origen <> 'extraido' OR estado_cuenta_id IS NOT NULL", name="ck_mov_extraido_con_estado"),
+        # Una repetición de un gasto o ingreso se marca como pagada una sola vez
+        UniqueConstraint("gasto_id", "ocurrencia", name="uq_mov_gasto_ocurrencia"),
+        UniqueConstraint("ingreso_id", "ocurrencia", name="uq_mov_ingreso_ocurrencia"),
         # `plan_msi_id` solo con tipo 'mensualidad_msi' NO es un CHECK: MySQL no admite un CHECK sobre
         # una columna con FK ON DELETE SET NULL (error 3823). Lo valida services/movimientos_cuenta.py.
     )
@@ -157,6 +160,16 @@ class Movimiento(Base, Marcas):
         nullable=True)
     confianza: Mapped[Optional[Decimal]] = mapped_column(Numeric(3, 2), nullable=True)
     corregido_en: Mapped[Optional[datetime]] = mapped_column(TIMESTAMP, nullable=True)
+    # --- Efecto real (services/saldos.py) ---
+    # False en lo anterior a esta función y en las líneas de un estado de cuenta: no mueven saldos
+    afecta_saldo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("0"))
+    gasto_id: Mapped[Optional[int]] = fk("gasto.id", "SET NULL", nullable=True)
+    ingreso_id: Mapped[Optional[int]] = fk("ingreso.id", "SET NULL", nullable=True)
+    ocurrencia: Mapped[Optional[date]] = mapped_column(Date, nullable=True)   # fecha que cubre del gasto o ingreso
+    deuda_id: Mapped[Optional[int]] = fk("deuda.id", "SET NULL", nullable=True)
+    par_id: Mapped[Optional[int]] = fk("movimiento.id", "SET NULL", nullable=True)   # el otro lado de un pago
+    # En un pago: cuánto bajó la deuda (el resto fueron intereses o mensualidades MSI)
+    aplicado: Mapped[Optional[Decimal]] = mapped_column(dinero_cifrado("movimiento", "aplicado"), nullable=True)
 
 
 class Deuda(Base, Marcas):

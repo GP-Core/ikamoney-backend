@@ -8,10 +8,11 @@ Los movimientos guardados aún no cambian saldos ni alimentan la proyección o e
 tarjeta, igual que en `services/movimientos_cuenta.py`.
 """
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,7 +21,7 @@ from app.core.errores import ApiError, campo_error
 from app.models import EstadoCuenta, Movimiento, PlanMsi, Tarjeta, Usuario
 from app.schemas.estado_cuenta import ConfirmarEntrada, ConfirmarOut, MovimientoConfirmar
 from app.schemas.tarjeta import TarjetaCrear, TarjetaEditar
-from app.services import fechas, formulas, msi, tarjetas
+from app.services import fechas, formulas, msi, saldos, tarjetas
 from app.services.comunes import confirmar
 
 
@@ -119,12 +120,33 @@ def _movimiento(usuario: Usuario, tarjeta: Tarjeta, estado: EstadoCuenta, i: int
     return Movimiento(**datos)
 
 
+# ------------------------------------------------- lo registrado tras el corte
+def _despues_del_corte(db: Session, usuario: Usuario, tarjeta_id: int, corte: date) -> tuple[Decimal, Decimal]:
+    """Cargos y pagos capturados después del corte que movieron el saldo: el PDF no los incluye."""
+    cargos = pagos = saldos.CERO
+    for m in db.scalars(select(Movimiento).where(
+            Movimiento.cuenta_id == tarjeta_id, Movimiento.usuario_id == usuario.id,
+            Movimiento.fecha > corte, Movimiento.afecta_saldo.is_(True),
+            Movimiento.estado_revision != "descartado")):
+        cambio = saldos.cambio_de_saldo(True, m.tipo, m.monto, m.aplicado)
+        if m.tipo == "pago":
+            pagos -= cambio
+        else:
+            cargos += cambio
+    return cargos, pagos
+
+
 # ------------------------------------------------------------------ entrada
 def _respuesta(db: Session, estado: EstadoCuenta, datos: ConfirmarEntrada, nueva: bool) -> ConfirmarOut:
     movimientos = db.scalar(select(func.count()).select_from(Movimiento)
                             .where(Movimiento.estado_cuenta_id == estado.id)) or 0
+    tarjeta = db.get(Tarjeta, estado.tarjeta_id)
+    pagos = saldos.CERO
+    if not nueva and datos.tarjeta.saldo_actual is not None:
+        pagos = _despues_del_corte(db, db.get(Usuario, estado.usuario_id), tarjeta.id, estado.fecha_corte)[1]
     return ConfirmarOut(estado_cuenta_id=estado.id, tarjeta_id=estado.tarjeta_id, tarjeta_nueva=nueva,
-                        planes_creados=len(datos.msi), movimientos_guardados=movimientos)
+                        planes_creados=len(datos.msi), movimientos_guardados=movimientos,
+                        saldo_tarjeta=tarjeta.saldo_actual, pagos_despues_del_corte=pagos)
 
 
 def confirmar_estado(db: Session, usuario: Usuario, datos: ConfirmarEntrada) -> tuple[ConfirmarOut, bool]:
@@ -140,6 +162,13 @@ def confirmar_estado(db: Session, usuario: Usuario, datos: ConfirmarEntrada) -> 
                        [campo_error("fechaCorte", "No puede ser futura.")])
 
     tarjeta, nueva = _tarjeta(db, usuario, datos)
+    if not nueva and datos.tarjeta.saldo_actual is not None:
+        # El saldo del estado ya incluye lo capturado a mano hasta el corte: borrarlo o editarlo
+        # después no debe volver a mover ese saldo (docs/SALDOS.md). Los pagos se quedan como están.
+        db.execute(update(Movimiento).where(
+            Movimiento.cuenta_id == tarjeta.id, Movimiento.usuario_id == usuario.id,
+            Movimiento.tipo.in_(("cargo", "interes", "comision")), Movimiento.fecha <= datos.fecha_corte)
+            .values(afecta_saldo=False))
     if not nueva and db.scalar(select(EstadoCuenta.id).where(
             EstadoCuenta.tarjeta_id == tarjeta.id, EstadoCuenta.fecha_corte == datos.fecha_corte)):
         raise ApiError(409, "ESTADO_DUPLICADO", "Esa tarjeta ya tiene un estado de cuenta con esa fecha de corte.",
@@ -151,6 +180,11 @@ def confirmar_estado(db: Session, usuario: Usuario, datos: ConfirmarEntrada) -> 
         saldo_al_corte=tarjeta.saldo_actual, pago_minimo=datos.tarjeta.pago_minimo,
         pago_no_intereses=datos.tarjeta.pago_no_intereses, archivo_ref=None,   # el PDF nunca se guarda (RN-08)
         estatus="revisado", clave_confirmacion=datos.clave_confirmacion)
+    # El estado guarda el saldo del PDF; la tarjeta, además, lo que se registró después del corte.
+    if not nueva and datos.tarjeta.saldo_actual is not None:
+        cargos, pagos = _despues_del_corte(db, usuario, tarjeta.id, datos.fecha_corte)
+        tarjeta.saldo_actual = max(estado.saldo_al_corte + cargos - pagos, saldos.CERO)
+
     db.add(estado)
     try:
         db.flush()

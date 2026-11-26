@@ -42,6 +42,8 @@ class TarjetaEntrada:
     limite: Decimal                  # limite_k
     tasa_anual: Decimal              # tasa_anual_k sin IVA, en decimal (0.60 = 60 %)
     pago_planeado: Optional[Decimal] = None   # pago_usuario_k; None = pago mínimo
+    # Lo ya pagado este mes: `saldo` ya viene sin esa cantidad (docs/SALDOS.md)
+    pagado_mes1: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,7 @@ class DeudaEntrada:
     saldo: Decimal
     pago_mensual: Decimal            # otras_cuotas de esta deuda
     tasa_anual: Decimal = CERO       # en decimal; 0 si no se conoce
+    pagado_mes1: Decimal = CERO      # dinero ya pagado este mes; su interés ya quedó cubierto
 
 
 @dataclass(frozen=True)
@@ -107,11 +110,23 @@ class MesProyectado:
     msi_activos: int
     tarjetas: list[TarjetaMes]
     compra_contado: Decimal = CERO   # CompraContado_t (solo en simulaciones, T41)
+    # Lo pagado de más este mes sobre lo exigido (liquidar deuda no es un compromiso de cada mes)
+    extra_pagado: Decimal = CERO
 
     @property
     def compromisos(self) -> Decimal:
         """Pagos de tarjetas + mensualidades MSI + otras cuotas."""
         return self.pagos_tarjetas + self.mensualidades_msi + self.otras_cuotas
+
+    @property
+    def compromisos_exigidos(self) -> Decimal:
+        """Lo que había que pagar: la capacidad de pago (F11) no empeora por abonar de más."""
+        return self.compromisos - self.extra_pagado
+
+    @property
+    def flujo_ordinario(self) -> Decimal:
+        """El flujo sin los abonos de más (F13). El dinero real del mes es `flujo`."""
+        return self.flujo + self.extra_pagado
 
     @property
     def saldo_tarjetas(self) -> Decimal:
@@ -227,9 +242,22 @@ def proyectar(entrada: EntradaProyeccion, meses: int = HORIZONTE_DEFECTO) -> Pro
         for t in range(1, meses + 1):
             # Tarjetas: interés, pago y nuevo saldo (Fórmulas 5, 6 y 2)
             detalle: list[TarjetaMes] = []
+            extra = CERO
             for k in entrada.tarjetas:
                 saldo = saldos[k.id]
                 interes = interes_mes(saldo, k.tasa_anual)
+                pagado = k.pagado_mes1 if t == 1 else CERO
+                if pagado > 0:
+                    # El pago del mes se calcula sobre lo que se debía antes de pagar; solo falta el resto
+                    antes = saldo + pagado
+                    obligacion = pago_tarjeta(antes, interes_mes(antes, k.tasa_anual), k.limite,
+                                              k.pago_planeado)
+                    pendiente = max(min(obligacion - pagado, saldo + interes), CERO)
+                    saldos[k.id] = saldo + interes - pendiente
+                    extra += max(pagado - obligacion, CERO)
+                    detalle.append(TarjetaMes(k.id, k.nombre, antes, interes, pagado + pendiente,
+                                              saldos[k.id]))
+                    continue
                 pago = pago_tarjeta(saldo, interes, k.limite, k.pago_planeado)
                 saldos[k.id] = saldo + interes - pago
                 detalle.append(TarjetaMes(k.id, k.nombre, saldo, interes, pago, saldos[k.id]))
@@ -243,6 +271,13 @@ def proyectar(entrada: EntradaProyeccion, meses: int = HORIZONTE_DEFECTO) -> Pro
             cuotas = CERO
             for d in entrada.deudas:
                 saldo = saldos_deuda[d.id]
+                pagado = d.pagado_mes1 if t == 1 else CERO
+                if pagado > 0:
+                    pendiente = max(min(d.pago_mensual - pagado, saldo), CERO)
+                    saldos_deuda[d.id] = saldo - pendiente
+                    cuotas += pagado + pendiente
+                    extra += max(pagado - d.pago_mensual, CERO)
+                    continue
                 if saldo <= UMBRAL_SALDO_CERO:
                     continue
                 interes = saldo * d.tasa_anual / _DOCE
@@ -263,7 +298,8 @@ def proyectar(entrada: EntradaProyeccion, meses: int = HORIZONTE_DEFECTO) -> Pro
                 mes=t, ingresos=ingresos, gastos_fijos=fijos, gastos_variables=variables,
                 pagos_tarjetas=pagos_tarjetas, mensualidades_msi=mensualidades,
                 otras_cuotas=cuotas, flujo=flujo, acumulado=acumulado,
-                msi_activos=len(activos), tarjetas=detalle, compra_contado=contado))
+                msi_activos=len(activos), tarjetas=detalle, compra_contado=contado,
+                extra_pagado=extra))
 
     return Proyeccion(meses=resultado)
 

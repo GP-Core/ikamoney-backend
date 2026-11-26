@@ -39,7 +39,7 @@ usuario
 - `plan_msi_id` debe ser un plan de **esa** tarjeta (404 `MSI_NO_ENCONTRADO` si no) y solo con `mensualidad_msi`.
 - Las tarjetas de crédito se registran, editan y borran en `/tarjetas`; en `/cuentas` aparecen al listar, y crear, editar o borrar una responde 422 `USAR_TARJETAS`. El tipo de una cuenta no se edita.
 - Editar una línea extraída de un PDF la marca `corregido` y llena `corregido_en`; lo leído del PDF queda en las columnas `*_extraido(a)`.
-- **Por ahora los movimientos no cambian `saldo_actual` ni `saldo_disponible`, ni alimentan la proyección ni el score.**
+- Los movimientos capturados a mano mueven el saldo y, en las cuentas con dinero, llegan a Balance con su gasto o ingreso. Ver `SALDOS.md`.
 
 ## Endpoints
 
@@ -80,7 +80,5 @@ docker compose exec api python -m app.crear_tablas
 
 ## Pendiente (fuera de esta fase)
 
-- Que los movimientos alimenten saldos, proyección, score y alertas.
-- `POST /estados-cuenta/confirmar`: guardar las líneas extraídas (con `estado_cuenta_id`) en una transacción.
 - Deudas con pagos semanales (por ejemplo una tanda de 10 semanas): hoy se registra como gasto fijo semanal con `fecha_fin`.
 - Extraer estados de cuenta de débito: el prompt validado (T08) es solo de crédito.

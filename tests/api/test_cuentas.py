@@ -96,7 +96,8 @@ def test_eliminar_borra_sus_movimientos(client, h):
                         json={"fecha": "2026-03-10", "descripcion": "Abono", "monto": monto, "tipo": "abono"})
         assert r.status_code == 201
     r = client.delete(f"{URL}/{c['id']}", headers=h)
-    assert r.status_code == 200 and r.json() == {"id": c["id"], "eliminado": True, "movimientos_eliminados": 2}
+    assert r.status_code == 200 and r.json() == {"id": c["id"], "eliminado": True, "movimientos_eliminados": 2,
+                                                 "gastos_desligados": 2}
     assert client.get(f"{URL}/{c['id']}", headers=h).status_code == 404
 
 

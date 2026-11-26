@@ -199,3 +199,23 @@ def test_los_movimientos_no_cambian_el_saldo(client, h, tarjeta):
     cuerpo["tarjeta"]["saldoActual"] = None
     assert client.post(URL, json=cuerpo, headers=h).status_code == 201
     assert client.get(f"/api/v1/tarjetas/{tarjeta['id']}", headers=h).json()["saldo_actual"] == 5000
+
+
+def test_lo_pagado_despues_del_corte_se_descuenta_del_saldo_del_pdf(client, h, tarjeta):
+    cuenta = client.post("/api/v1/cuentas", headers=h, json={
+        "tipo": "debito", "nombre": "Nómina", "saldo_disponible": 20000}).json()["id"]
+    for monto, fecha in ((200, "2026-03-08"), (1000, "2026-03-12")):   # antes y después del corte (día 10)
+        r = client.post(f"/api/v1/tarjetas/{tarjeta['id']}/pagos", headers=h,
+                        json={"monto": monto, "fecha": fecha, "desde_cuenta_id": cuenta})
+        assert r.status_code == 201, r.text
+
+    cuerpo = _cuerpo(destino={"tipo": "existente", "tarjetaId": tarjeta["id"]})
+    d = client.post(URL, json=cuerpo, headers=h).json()
+    assert (d["saldoTarjeta"], d["pagosDespuesDelCorte"]) == (2750, 1000)
+    t = client.get(f"/api/v1/tarjetas/{tarjeta['id']}", headers=h).json()
+    assert t["saldo_actual"] == 2750
+    with TestSession() as db:
+        assert float(db.scalar(select(EstadoCuenta)).saldo_al_corte) == 3750
+
+    repetido = client.post(URL, json=cuerpo, headers=h).json()          # reintento: nada cambia
+    assert (repetido["saldoTarjeta"], repetido["pagosDespuesDelCorte"]) == (2750, 1000)

@@ -335,3 +335,30 @@ CREATE TABLE `sesion_corte` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- ---------------------------------------------------------------------------
+-- Saldos reales (docs/SALDOS.md): cada movimiento puede mover el saldo y llegar a Balance.
+-- Van aquí, al final, porque unen tablas creadas en distinto orden. En una base que ya existe
+-- se aplican con `python -m app.migrar_saldos`.
+ALTER TABLE `ingreso`
+  ADD COLUMN `cuenta_id` BIGINT UNSIGNED NULL,
+  ADD CONSTRAINT `fk_ingreso_cuenta` FOREIGN KEY (`cuenta_id`) REFERENCES `cuenta` (`id`) ON DELETE SET NULL;
+
+ALTER TABLE `gasto`
+  ADD COLUMN `cuenta_id` BIGINT UNSIGNED NULL,
+  ADD CONSTRAINT `fk_gasto_cuenta` FOREIGN KEY (`cuenta_id`) REFERENCES `cuenta` (`id`) ON DELETE SET NULL;
+
+ALTER TABLE `movimiento`
+  ADD COLUMN `afecta_saldo` TINYINT(1) NOT NULL DEFAULT 0,
+  ADD COLUMN `gasto_id` BIGINT UNSIGNED NULL,
+  ADD COLUMN `ingreso_id` BIGINT UNSIGNED NULL,
+  ADD COLUMN `ocurrencia` DATE NULL,
+  ADD COLUMN `deuda_id` BIGINT UNSIGNED NULL,
+  ADD COLUMN `par_id` BIGINT UNSIGNED NULL,
+  ADD COLUMN `aplicado` VARCHAR(96) NULL,
+  ADD CONSTRAINT `fk_mov_gasto` FOREIGN KEY (`gasto_id`) REFERENCES `gasto` (`id`) ON DELETE SET NULL,
+  ADD CONSTRAINT `fk_mov_ingreso` FOREIGN KEY (`ingreso_id`) REFERENCES `ingreso` (`id`) ON DELETE SET NULL,
+  ADD CONSTRAINT `fk_mov_deuda` FOREIGN KEY (`deuda_id`) REFERENCES `deuda` (`id`) ON DELETE SET NULL,
+  ADD CONSTRAINT `fk_mov_par` FOREIGN KEY (`par_id`) REFERENCES `movimiento` (`id`) ON DELETE SET NULL,
+  ADD CONSTRAINT `uq_mov_gasto_ocurrencia` UNIQUE (`gasto_id`, `ocurrencia`),
+  ADD CONSTRAINT `uq_mov_ingreso_ocurrencia` UNIQUE (`ingreso_id`, `ocurrencia`);

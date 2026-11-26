@@ -26,9 +26,9 @@ NIVELES = (
 )
 
 COMPORTAMIENTO_TEXTO = {
-    "pago_total": "pagas el total",
-    "mas_del_minimo": "pagas más del mínimo",
-    "solo_minimo": "pagas solo el mínimo",
+    "pago_total": "pagaste el total",
+    "mas_del_minimo": "pagaste más del mínimo",
+    "solo_minimo": "pagaste solo el mínimo",
     "con_atraso": "pagaste con atraso",
 }
 

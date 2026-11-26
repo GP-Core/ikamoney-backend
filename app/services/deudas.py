@@ -9,7 +9,7 @@ from app.core.errores import ApiError
 from app.models import Deuda, Usuario
 from app.schemas.base import EliminadoOut
 from app.schemas.deuda import DeudaCrear, DeudaEditar, DeudaOut
-from app.services import fechas
+from app.services import fechas, saldos
 from app.services.comunes import confirmar, obtener_del_usuario
 
 
@@ -23,7 +23,12 @@ def estatus_por_saldo(saldo: Decimal) -> str:
     return "liquidada" if saldo == 0 else "activa"
 
 
-def a_out(d: Deuda) -> DeudaOut:
+def _pagado_este_mes(db: Session, usuario: Usuario) -> dict[int, Decimal]:
+    hoy = fechas.hoy_mx()
+    return saldos.pagado_a_deudas(db, usuario, hoy.replace(day=1), hoy)
+
+
+def a_out(d: Deuda, pagado: Decimal = Decimal("0.00")) -> DeudaOut:
     proxima = None
     if d.estatus == "activa" and d.dia_pago:
         proxima = fechas.proxima_fecha(d.dia_pago, fechas.hoy_mx())
@@ -31,14 +36,15 @@ def a_out(d: Deuda) -> DeudaOut:
         id=d.id, nombre=d.nombre, acreedor=d.acreedor, tipo=d.tipo,
         monto_original=d.monto_original, saldo_actual=d.saldo_actual, tasa_anual=d.tasa_anual,
         pago_mensual=d.pago_mensual, dia_pago=d.dia_pago, fecha_inicio=d.fecha_inicio,
-        estatus=d.estatus, proxima_fecha_pago=proxima)
+        estatus=d.estatus, proxima_fecha_pago=proxima, pagado_mes=pagado)
 
 
 def listar(db: Session, usuario: Usuario, estatus: Optional[str] = None) -> list[DeudaOut]:
     consulta = select(Deuda).where(Deuda.usuario_id == usuario.id).order_by(Deuda.id)
     if estatus:
         consulta = consulta.where(Deuda.estatus == estatus)
-    return [a_out(d) for d in db.scalars(consulta).all()]
+    pagado = _pagado_este_mes(db, usuario)
+    return [a_out(d, pagado.get(d.id, Decimal("0.00"))) for d in db.scalars(consulta).all()]
 
 
 def crear(db: Session, usuario: Usuario, datos: DeudaCrear) -> DeudaOut:
@@ -50,7 +56,8 @@ def crear(db: Session, usuario: Usuario, datos: DeudaCrear) -> DeudaOut:
 
 
 def detalle(db: Session, usuario: Usuario, deuda_id: int) -> DeudaOut:
-    return a_out(obtener(db, usuario, deuda_id))
+    d = obtener(db, usuario, deuda_id)
+    return a_out(d, _pagado_este_mes(db, usuario).get(d.id, Decimal("0.00")))
 
 
 def editar(db: Session, usuario: Usuario, deuda_id: int, datos: DeudaEditar) -> DeudaOut:
