@@ -4,10 +4,10 @@ from fastapi.responses import JSONResponse
 from starlette.formparsers import MultiPartParser
 
 
-from app.api.routes import (alertas, auth, categorias, cuentas, deudas, cuenta, estados_cuenta, health,
+from app.api.routes import (actividad, alertas, auth, categorias, cuentas, deudas, cuenta, estados_cuenta, health,
                             internos, movimientos, msi, notificaciones, priorizador, proyeccion, score, simulador, tarjetas)
 from app.core.config import settings
-from app.core import cifrado, seguridad
+from app.core import cifrado, eventos, seguridad
 from app.core.errores import registrar_manejadores
 
 # Starlette pasa a un archivo temporal en disco las partes de más de 1 MB. El PDF de un estado de
@@ -18,13 +18,22 @@ seguridad.verificar_secreto()   # H-01: sin JWT_SECRET propio y largo la API no 
 MultiPartParser.max_file_size = (settings.pdf_max_mb + 1) * 1024 * 1024
 
 def _opciones_docs() -> dict:
-    """H-03: /docs, /redoc y /openapi.json listan todos los endpoints y esquemas. Solo en desarrollo."""
-    if settings.es_produccion:
+    """H-03: /docs, /redoc y /openapi.json listan todos los endpoints y esquemas. En producción solo con
+    DOCS_PUBLICOS=true (proyecto integrador: la API debe estar documentada con Swagger en la nube)."""
+    if settings.es_produccion and not settings.docs_publicos:
         return {"docs_url": None, "redoc_url": None, "openapi_url": None}
     return {}
 
 
-app = FastAPI(title="IKAMONEY API", **_opciones_docs())
+_DESCRIPCION = """
+API REST de **IKAMONEY**: tarjetas, deudas, MSI, ingresos y gastos, balance y proyección, score de salud
+financiera, priorizador de deudas, alertas y actividad.
+
+**Autenticación**: `POST /api/auth/login` (o `/api/auth/google`) con el encabezado `X-Cliente: movil`
+devuelve `access_token`. Pulsa **Authorize** y pégalo para probar los endpoints de `/api/v1`.
+"""
+
+app = FastAPI(title="IKAMONEY API", version="1.1.0", description=_DESCRIPCION, **_opciones_docs())
 registrar_manejadores(app)  # errores con formato {codigo, mensaje, campos} (T17)
 
 _RUTA_EXTRAER = "/api/v1/estados-cuenta/extraer"
@@ -72,6 +81,19 @@ async def verificar_origen(request: Request, call_next):
 
 
 @app.middleware("http")
+async def publicar_eventos(request: Request, call_next):
+    """Cada escritura exitosa de /api/v1 se publica en la cola de eventos (RabbitMQ). El worker la guarda en
+    MongoDB y la app la muestra en "Actividad". Sin RABBITMQ_URL no hace nada; nunca frena la respuesta."""
+    respuesta = await call_next(request)
+    if (request.method in _METODOS_QUE_ESCRIBEN and 200 <= respuesta.status_code < 300
+            and request.url.path.startswith("/api/v1/")):
+        eventos.publicar_peticion(request.method, request.url.path,
+                                  request.headers.get("authorization"),
+                                  request.cookies.get(seguridad.nombre_cookie_sesion()))
+    return respuesta
+
+
+@app.middleware("http")
 async def sin_cache(request: Request, call_next):
     """Las respuestas de /api llevan datos financieros y sesiones: ningún proxy ni navegador las guarda.
     Va después de verificar_origen (más afuera) para que también cubra sus rechazos."""
@@ -108,3 +130,4 @@ app.include_router(simulador.router, prefix="/api/v1")
 app.include_router(priorizador.router, prefix="/api/v1")
 app.include_router(alertas.router, prefix="/api/v1")
 app.include_router(notificaciones.router, prefix="/api/v1")
+app.include_router(actividad.router, prefix="/api/v1")   # bitácora de eventos (MongoDB)

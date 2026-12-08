@@ -16,6 +16,16 @@ services:
             db:
                 condition: service_healthy
 
+    # Consume la cola de RabbitMQ y guarda los eventos en MongoDB (pantalla "Actividad" de la app).
+    worker:
+        build: .
+        restart: unless-stopped
+        env_file:
+            - .env
+        environment:
+            ENTORNO: produccion
+        command: python -m app.worker_eventos
+
     db:
         image: mysql:8.0
         restart: unless-stopped

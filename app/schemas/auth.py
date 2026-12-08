@@ -101,6 +101,19 @@ class RestablecerEntrada(_EntradaContrasena):
         return _validar_contrasena_nueva(v)
 
 
+class GoogleEntrada(Entrada):
+    """ID token que entrega Google al iniciar sesión en el celular. El backend lo valida con Google."""
+    id_token: str
+    acepta_terminos: bool = True   # al continuar con Google la app muestra el aviso y los términos
+
+    @field_validator("id_token")
+    @classmethod
+    def _token(cls, v: str) -> str:
+        if not 20 <= len(v) <= 4096:
+            raise ValueError("El token de Google no es válido.")
+        return v
+
+
 class UsuarioOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

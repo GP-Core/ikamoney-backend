@@ -7,6 +7,9 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import cache
 
+import secrets
+
+import httpx
 import jwt
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +23,7 @@ from app.core.seguridad import (crear_token, crear_token_recuperacion, hash_cont
                                 necesita_rehash, segundos_restantes, verificar_contrasena)
 from app.models import SesionCorte, TokenRevocado, Usuario
 from app.services import notificaciones
-from app.schemas.auth import (LoginEntrada, MeOut, MensajeOut, RecuperarEntrada, RegistroEntrada,
+from app.schemas.auth import (GoogleEntrada, LoginEntrada, MeOut, MensajeOut, RecuperarEntrada, RegistroEntrada,
                               RestablecerEntrada, SesionOut)
 
 MENSAJE_RECUPERACION = "Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña."
@@ -92,6 +95,60 @@ def iniciar_sesion(db: Session, datos: LoginEntrada, ip: str | None = None) -> S
         usuario.contrasena_hash = hash_contrasena(datos.contrasena)
         db.commit()
     return _sesion(db, usuario)
+
+
+_EMISORES_GOOGLE = {"accounts.google.com", "https://accounts.google.com"}
+
+
+def _validar_token_google(id_token: str) -> dict:
+    """Pregunta a Google si el ID token es auténtico (firma, vigencia) y revisa que sea para esta app (aud),
+    que lo emitió Google (iss) y que el correo esté verificado. Devuelve los datos del token."""
+    if not settings.google_client_ids_list:
+        raise ApiError(503, "GOOGLE_NO_CONFIGURADO", "El inicio de sesión con Google no está disponible.")
+    invalido = ApiError(401, "GOOGLE_TOKEN_INVALIDO", "No se pudo validar tu cuenta de Google. Intenta de nuevo.")
+    try:
+        r = httpx.get(settings.google_tokeninfo_url, params={"id_token": id_token},
+                      timeout=settings.google_timeout_s)
+    except httpx.HTTPError:
+        raise ApiError(503, "GOOGLE_NO_DISPONIBLE", "Google no respondió. Intenta de nuevo en un momento.")
+    if r.status_code != 200:
+        raise invalido
+    datos = r.json()
+    if (datos.get("aud") not in settings.google_client_ids_list or datos.get("iss") not in _EMISORES_GOOGLE
+            or str(datos.get("email_verified")).lower() != "true" or not datos.get("email")):
+        raise invalido
+    return datos
+
+
+def iniciar_con_google(db: Session, datos: GoogleEntrada, ip: str | None = None) -> tuple[SesionOut, bool]:
+    """Inicia sesión con Google. Si el correo no tiene cuenta, la crea (con una contraseña aleatoria que nadie
+    conoce: después puede fijar una con "Olvidé mi contraseña"). Devuelve la sesión y si la cuenta es nueva."""
+    if ip:
+        limites.exigir_libre(limites.LOGIN_IP, ip)
+    google = _validar_token_google(datos.id_token)
+    correo = str(google["email"]).strip().lower()
+    usuario = _por_correo(db, correo)
+    if usuario is not None:
+        return _sesion(db, usuario), False
+    if not datos.acepta_terminos:
+        raise ApiError(422, "TERMINOS_NO_ACEPTADOS",
+                       "Debes aceptar el aviso de privacidad y los términos de uso.")
+    nombre = (str(google.get("name") or correo.split("@")[0]).strip() or "Usuario")[:100]
+    if len(nombre) < 2:
+        nombre = "Usuario"
+    usuario = Usuario(nombre=nombre, correo=correo,
+                      contrasena_hash=hash_contrasena(secrets.token_urlsafe(32)), moneda="MXN")
+    db.add(usuario)
+    try:
+        db.commit()
+    except IntegrityError:   # se registró al mismo tiempo por otra vía
+        db.rollback()
+        usuario = _por_correo(db, correo)
+        if usuario is None:
+            raise _correo_repetido()
+        return _sesion(db, usuario), False
+    db.refresh(usuario)
+    return _sesion(db, usuario), True
 
 
 # El token va en el fragmento (#), no en la query: el fragmento no llega a ningún servidor, así que no

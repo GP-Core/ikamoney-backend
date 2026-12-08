@@ -28,6 +28,24 @@ class Settings(BaseSettings):
     # Transición: true devuelve además el token en el cuerpo de login y registro (un frontend viejo o un
     # cliente sin cookies). Por defecto solo viaja en la cookie HttpOnly, que el JavaScript no puede leer.
     token_en_respuesta: bool = False
+    # App Android: con el encabezado X-Cliente: movil, login/registro/google devuelven el token en el cuerpo
+    # (una app nativa no tiene cookies de navegador). El token viaja después en Authorization: Bearer.
+    cliente_movil_header: str = "movil"
+
+    # --- Documentación Swagger (/docs) en producción. La rúbrica pide la API documentada en la nube ---
+    docs_publicos: bool = False
+
+    # --- Inicio de sesión con Google (app Android). IDs de cliente OAuth aceptados como `aud`, por comas.
+    # Es el "Web client ID" de Google Cloud Console (el mismo que usa la app como serverClientId).
+    google_client_ids: str = ""
+    google_tokeninfo_url: str = "https://oauth2.googleapis.com/tokeninfo"
+    google_timeout_s: float = 5
+
+    # --- Eventos: cola RabbitMQ (CloudAMQP) + bitácora en MongoDB Atlas. Vacíos = desactivado ---
+    rabbitmq_url: str = ""                    # amqps://usuario:clave@host/vhost
+    rabbitmq_cola: str = "ikamoney.eventos"
+    mongo_url: str = ""                       # mongodb+srv://usuario:clave@cluster/...
+    mongo_db: str = "ikamoney"
 
     # --- Recuperación de contraseña (sin correo real: ver docs/AUTH.md) ---
     recuperacion_minutos: int = 30
@@ -72,6 +90,10 @@ class Settings(BaseSettings):
     @property
     def es_produccion(self) -> bool:
         return self.entorno == "produccion"
+
+    @property
+    def google_client_ids_list(self) -> list[str]:
+        return [c.strip() for c in self.google_client_ids.split(",") if c.strip()]
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -6,6 +6,12 @@ API de IKAMONEY construida con **FastAPI**, **SQLAlchemy 2.0** y **MySQL 8**, li
 
 Incluye los endpoints de tarjetas, deudas, planes MSI, ingresos y gastos (fijos y variables) y categorías, cuyo detalle está en [`docs/IMPLEMENTACION.md`](docs/IMPLEMENTACION.md), y la lectura de estados de cuenta en PDF con IA, descrita en [`docs/ESTADOS_CUENTA.md`](docs/ESTADOS_CUENTA.md).
 
+## App Android (proyecto integrador)
+
+La app nativa (`ikamoney-android`, Kotlin + Jetpack Compose) usa esta misma API. Para ella se agregaron: Swagger público
+(`DOCS_PUBLICOS`), token en el cuerpo con `X-Cliente: movil`, `POST /api/auth/google`, y una cola de eventos
+RabbitMQ → worker → MongoDB que alimenta `GET /api/v1/actividad`. Detalle y configuración: [docs/MOVIL.md](docs/MOVIL.md).
+
 ## Stack
 
 | Capa            | Tecnología                         |
@@ -16,6 +22,7 @@ Incluye los endpoints de tarjetas, deudas, planes MSI, ingresos y gastos (fijos 
 | Autenticación   | JWT (PyJWT)                        |
 | Configuración   | pydantic-settings                  |
 | Base de datos   | MySQL 8.0                          |
+| Eventos         | RabbitMQ (pika) + MongoDB (pymongo) |
 | Pruebas         | pytest + httpx                     |
 | Contenedores    | Docker + Docker Compose            |
 

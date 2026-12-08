@@ -25,8 +25,16 @@ def borrar_sesion(response: Response) -> None:
                            secure=settings.es_produccion, samesite="strict")
 
 
-def abrir_sesion(response: Response, sesion: SesionOut) -> SesionOut:
-    """Pone la cookie y devuelve lo que se responde en el cuerpo (sin el token, salvo en la transición)."""
+def es_cliente_movil(cliente: str | None) -> bool:
+    """La app Android manda `X-Cliente: movil`: no tiene cookies de navegador, así que necesita el token."""
+    return bool(cliente) and cliente.strip().lower() == settings.cliente_movil_header
+
+
+def abrir_sesion(response: Response, sesion: SesionOut, movil: bool = False) -> SesionOut:
+    """Pone la cookie y devuelve lo que se responde en el cuerpo (sin el token, salvo en la transición o
+    para la app móvil, que lo guarda cifrado y lo manda en Authorization: Bearer)."""
+    if movil:
+        return sesion
     if sesion.access_token:
         fijar_sesion(response, sesion.access_token)
     if settings.token_en_respuesta:

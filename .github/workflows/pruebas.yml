@@ -1,0 +1,28 @@
+name: Pruebas del backend
+
+# CI: corre las pruebas en cada push y Pull Request. Usan SQLite en memoria y clientes falsos
+# (IA, correo, Google, RabbitMQ, Mongo), así que no necesitan secretos ni servicios externos.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: pytest
+        env:
+          DATABASE_URL: "sqlite://"
+        run: pytest -q

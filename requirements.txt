@@ -15,6 +15,9 @@ google-genai==2.25.0
 httpx==0.28.1
 # --- notificaciones push de la PWA (T50): Web Push con VAPID ---
 pywebpush==2.0.3
+# --- eventos (proyecto integrador): cola RabbitMQ y bitácora en MongoDB Atlas ---
+pika==1.3.2
+pymongo==4.10.1
 # --- pruebas ---
 pytest==8.3.3
 pypdf==6.21.2
